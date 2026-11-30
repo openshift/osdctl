@@ -28,4 +28,5 @@ hive related utilities
 * [osdctl](osdctl.md)	 - OSD CLI
 * [osdctl hive clusterdeployment](osdctl_hive_clusterdeployment.md)	 - cluster deployment related utilities
 * [osdctl hive clustersync-failures](osdctl_hive_clustersync-failures.md)	 - List clustersync failures
+* [osdctl hive rotate-gcp-secret](osdctl_hive_rotate-gcp-secret.md)	 - Rotate GCP credentials for WIF-enabled Hive clusters
 

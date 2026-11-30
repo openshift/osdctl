@@ -128,6 +128,7 @@
     - `list` - List cluster deployment crs
     - `listresources` - List all resources on a hive cluster related to a given cluster
   - `clustersync-failures [flags]` - List clustersync failures
+  - `rotate-gcp-secret` - Rotate GCP credentials for WIF-enabled Hive clusters
 - `iampermissions` - STS/WIF utilities
   - `diff` - Diff IAM permissions for cluster operators between two versions
   - `get` - Get OCP CredentialsRequests
@@ -4017,6 +4018,36 @@ osdctl hive clustersync-failures [flags]
   -S, --skip-version-check               skip checking to see if this is the most recent release
       --sort-by string                   Sort the output by a specified field. Options: name, timestamp, failingsyncsets. (default "timestamp")
       --syncsets                         Include failing syncsets. (default true)
+```
+
+### osdctl hive rotate-gcp-secret
+
+Replace source_credentials in osServiceAccount.json for every
+WIF-enabled GCP ClusterDeployment on the current Hive. The existing credential
+configuration supplies the customer project and impersonated service account.
+The credential document's delegates and type are preserved. Secrets missing
+either value are reported and skipped.
+
+```
+osdctl hive rotate-gcp-secret [flags]
+```
+
+#### Flags
+
+```
+      --as string                        Username to impersonate for the operation. User could be a regular user or a service account in a namespace.
+      --cluster string                   The name of the kubeconfig cluster to use
+      --context string                   The name of the kubeconfig context to use
+  -f, --file string                      Path to the GCP service account JSON file
+  -h, --help                             help for rotate-gcp-secret
+      --insecure-skip-tls-verify         If true, the server's certificate will not be checked for validity. This will make your HTTPS connections insecure
+      --kubeconfig string                Path to the kubeconfig file to use for CLI requests.
+  -o, --output string                    Valid formats are ['', 'json', 'yaml', 'env']
+      --reason string                    Reason for privilege elevation (for example, OHSS-1234 or PD incident ID)
+      --request-timeout string           The length of time to wait before giving up on a single server request. Non-zero values should contain a corresponding time unit (e.g. 1s, 2m, 3h). A value of zero means don't timeout requests. (default "0")
+  -s, --server string                    The address and port of the Kubernetes API server
+      --skip-aws-proxy-check aws_proxy   Don't use the configured aws_proxy value
+  -S, --skip-version-check               skip checking to see if this is the most recent release
 ```
 
 ### osdctl iampermissions
