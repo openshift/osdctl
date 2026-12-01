@@ -26,6 +26,7 @@ Provides information for a specified cluster
 ### SEE ALSO
 
 * [osdctl](osdctl.md)	 - OSD CLI
+* [osdctl cluster boot-image-drift](osdctl_cluster_boot-image-drift.md)	 - Detect boot-image (AMI) drift on OSD/ROSA Classic clusters
 * [osdctl cluster break-glass](osdctl_cluster_break-glass.md)	 - Emergency access to a cluster
 * [osdctl cluster cad](osdctl_cluster_cad.md)	 - Provides commands to run CAD tasks
 * [osdctl cluster change-ebs-volume-type](osdctl_cluster_change-ebs-volume-type.md)	 - Change EBS volume type for control plane and/or infra nodes by replacing machines
