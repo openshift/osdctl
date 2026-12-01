@@ -120,8 +120,13 @@ func TestVerdict_ActiveCPMSStaleIsDrift(t *testing.T) {
 	if r.Status != StatusDrift {
 		t.Fatalf("Active CPMS stale template should be drift, got %s", r.Status)
 	}
-	if !hasReason(r, "may roll masters") {
-		t.Fatalf("expected master-roll risk reason, got %v", r.Reasons)
+	// The CPMS boot-image fix means healthy masters are not rolled; the message
+	// must say so and must NOT warn about a roll risk.
+	if !hasReason(r, "healthy masters are not rolled") {
+		t.Fatalf("expected no-roll reason, got %v", r.Reasons)
+	}
+	if hasReason(r, "may roll masters") {
+		t.Fatalf("stale CPMS template must not be reported as a roll risk, got %v", r.Reasons)
 	}
 }
 

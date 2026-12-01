@@ -203,11 +203,15 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 
 	anyDrift := masterF.Drifted || workerF.Drifted || infraF.Drifted
 
-	// CPMS template staleness: only an active-roll risk when the CPMS is Active.
+	// CPMS template staleness. A stale template means a newly created or
+	// replaced master would come up on the stale boot image. It is NOT a roll
+	// risk: the CPMS boot-image fix means a boot-image-only difference in the
+	// CPMS template does not trigger replacement of healthy masters, so existing
+	// healthy masters are left in place.
 	cpmsTemplateStale := setHasOutlier(obs.CPMSTemplateAMIs, expected)
 	if cpmsTemplateStale {
 		if obs.CPMSState == "Active" {
-			rep.Reasons = append(rep.Reasons, "CPMS template AMI stale and CPMS is Active - reconcile may roll masters; follow the master-recovery SOP")
+			rep.Reasons = append(rep.Reasons, "CPMS template AMI stale (CPMS Active); healthy masters are not rolled by this - a replaced master would use the stale image until the template is reconciled")
 			anyDrift = true
 		} else if obs.CPMSState != "" {
 			rep.Reasons = append(rep.Reasons, "CPMS template AMI stale but CPMS is "+obs.CPMSState+" (informational)")
