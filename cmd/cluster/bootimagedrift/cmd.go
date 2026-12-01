@@ -126,8 +126,7 @@ func (o *options) run(ctx context.Context, args []string) error {
 	if o.output == "json" {
 		return printJSON(reports)
 	}
-	printTable(reports)
-	return nil
+	return printTable(reports)
 }
 
 func (o *options) selectClusters(conn *sdk.Connection, args []string) ([]*cmv1.Cluster, error) {
@@ -232,9 +231,11 @@ func printJSON(reports []bootimage.ClusterDriftReport) error {
 	return enc.Encode(reports)
 }
 
-func printTable(reports []bootimage.ClusterDriftReport) {
+func printTable(reports []bootimage.ClusterDriftReport) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "CLUSTER\tID\tPRODUCT\tREGION\tVERSION\tSTATUS\tMASTERS\tWORKERS\tINFRA\tMGMT\tUPGRADEABLE\tNOTES")
+	if _, err := fmt.Fprintln(w, "CLUSTER\tID\tPRODUCT\tREGION\tVERSION\tSTATUS\tMASTERS\tWORKERS\tINFRA\tMGMT\tUPGRADEABLE\tNOTES"); err != nil {
+		return err
+	}
 	var drift, unknown int
 	for _, r := range reports {
 		switch r.Status {
@@ -244,14 +245,19 @@ func printTable(reports []bootimage.ClusterDriftReport) {
 			unknown++
 		}
 		notes := joinReasons(r)
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			r.Name, r.ClusterID, r.Product, r.Region, r.Version, r.Status,
 			roleCell(r, bootimage.RoleMaster), roleCell(r, bootimage.RoleWorker), roleCell(r, bootimage.RoleInfra),
-			mgmtCell(r), upgradeableCell(r), notes)
+			mgmtCell(r), upgradeableCell(r), notes); err != nil {
+			return err
+		}
 	}
-	w.Flush()
-	fmt.Printf("\n%d cluster(s): %d drift, %d unknown, %d ok\n",
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Printf("\n%d cluster(s): %d drift, %d unknown, %d ok\n",
 		len(reports), drift, unknown, len(reports)-drift-unknown)
+	return err
 }
 
 func roleCell(r bootimage.ClusterDriftReport, role bootimage.Role) string {
@@ -293,6 +299,12 @@ func joinReasons(r bootimage.ClusterDriftReport) string {
 			out += "; "
 		}
 		out += reason
+	}
+	for _, warning := range r.Warnings {
+		if out != "" {
+			out += "; "
+		}
+		out += "warn: " + warning
 	}
 	if r.Error != "" {
 		if out != "" {

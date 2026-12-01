@@ -108,10 +108,20 @@ type ClusterDriftReport struct {
 	Error string `json:"error,omitempty"`
 }
 
+// ReadStatus records whether the resources required for a confident verdict were
+// actually read. It lets Verdict distinguish a genuinely empty result (no
+// MachineSets) from a failed read, so an incomplete scan is never reported as
+// "ok".
+type ReadStatus struct {
+	MastersRead     bool
+	MachineSetsRead bool
+}
+
 // Verdict compares observed AMIs against the expected set and produces a
 // per-cluster report. expected is the set of AMIs published in the cluster's
-// coreos-bootimages stream for its region. It is pure to stay unit-testable.
-func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}, mgmt MgmtState) ClusterDriftReport {
+// coreos-bootimages stream for its region. reads indicates which required
+// observations succeeded. It is pure to stay unit-testable.
+func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}, mgmt MgmtState, reads ReadStatus) ClusterDriftReport {
 	rep := base
 	rep.Reachable = true
 	rep.BootImageMgmtEnabled = mgmt.BootImageMgmtEnabled
@@ -159,6 +169,24 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 
 	if len(obs.MastersStuckProvisioned) > 0 {
 		rep.Reasons = append(rep.Reasons, "master Machine(s) stuck in Provisioned: "+joinComma(obs.MastersStuckProvisioned))
+	}
+
+	// An incomplete scan must never read as "ok": if a required observation was
+	// not read, we cannot rule out drift in it. Preserve any drift we did find,
+	// but downgrade a clean verdict to unknown.
+	if !reads.MastersRead || !reads.MachineSetsRead {
+		var missing []string
+		if !reads.MastersRead {
+			missing = append(missing, "master Machines")
+		}
+		if !reads.MachineSetsRead {
+			missing = append(missing, "MachineSets")
+		}
+		rep.Reasons = append(rep.Reasons, "incomplete scan: could not read "+joinComma(missing))
+		if !anyDrift {
+			rep.Status = StatusUnknown
+			return rep
+		}
 	}
 
 	if anyDrift {

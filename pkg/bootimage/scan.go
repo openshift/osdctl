@@ -58,11 +58,11 @@ func ScanCluster(ctx context.Context, dyn dynamic.Interface, base ClusterDriftRe
 	cpms, err := getOne(ctx, dyn, controlPlaneMachineSetGVR, machineAPINamespace, "cluster")
 	warn("ControlPlaneMachineSet", err)
 
-	machineSets, err := list(ctx, dyn, machineSetGVR, machineAPINamespace, metav1.ListOptions{})
-	warn("MachineSets", err)
+	machineSets, msErr := list(ctx, dyn, machineSetGVR, machineAPINamespace, metav1.ListOptions{})
+	warn("MachineSets", msErr)
 
-	masterMachines, err := list(ctx, dyn, machineGVR, machineAPINamespace, metav1.ListOptions{LabelSelector: masterRoleSelector})
-	warn("master Machines", err)
+	masterMachines, masterErr := list(ctx, dyn, machineGVR, machineAPINamespace, metav1.ListOptions{LabelSelector: masterRoleSelector})
+	warn("master Machines", masterErr)
 
 	mc, err := getOne(ctx, dyn, machineConfigurationGVR, "", "cluster")
 	warn("MachineConfiguration", err)
@@ -83,9 +83,10 @@ func ScanCluster(ctx context.Context, dyn dynamic.Interface, base ClusterDriftRe
 
 	expected := ExpectedAMIsForRegion(cm, base.Region)
 	obs := ObservedFromCluster(cpms, machineSets, masterMachines)
-	mgmt := ExtractMgmtState(mc, co)
+	mgmt := ExtractMgmtState(mc, co, base.Version)
+	reads := ReadStatus{MastersRead: masterErr == nil, MachineSetsRead: msErr == nil}
 
-	rep := Verdict(base, obs, expected, mgmt)
+	rep := Verdict(base, obs, expected, mgmt, reads)
 	rep.Warnings = append(rep.Warnings, warnings...)
 	return rep
 }
