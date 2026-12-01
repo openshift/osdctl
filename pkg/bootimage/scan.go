@@ -74,7 +74,7 @@ func ScanCluster(ctx context.Context, dyn dynamic.Interface, base ClusterDriftRe
 	warn("machine-config ClusterOperator", err)
 
 	obs := ObservedFromCluster(cpms, machineSets, masterMachines)
-	mgmt := ExtractMgmtState(mc, co, base.Version)
+	mgmt := ExtractMgmtState(mc, co)
 	reads := ReadStatus{MastersRead: masterErr == nil, MachineSetsRead: msErr == nil}
 
 	// ROSA's expected boot image is resolved by clusters-service, not by the

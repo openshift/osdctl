@@ -239,7 +239,7 @@ func printJSON(reports []bootimage.ClusterDriftReport) error {
 
 func printTable(reports []bootimage.ClusterDriftReport) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	if _, err := fmt.Fprintln(w, "CLUSTER\tID\tPRODUCT\tREGION\tVERSION\tSTATUS\tMASTERS\tWORKERS\tINFRA\tMGMT\tUPGRADEABLE\tNOTES"); err != nil {
+	if _, err := fmt.Fprintln(w, "CLUSTER\tID\tPRODUCT\tREGION\tVERSION\tSTATUS\tMASTERS\tWORKERS\tINFRA\tUPGRADEABLE\tNOTES"); err != nil {
 		return err
 	}
 	var drift, unknown, inventory int
@@ -253,10 +253,10 @@ func printTable(reports []bootimage.ClusterDriftReport) error {
 			inventory++
 		}
 		notes := joinReasons(r)
-		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 			r.Name, r.ClusterID, r.Product, r.Region, r.Version, r.Status,
 			roleCell(r, bootimage.RoleMaster), roleCell(r, bootimage.RoleWorker), roleCell(r, bootimage.RoleInfra),
-			mgmtCell(r), upgradeableCell(r), notes); err != nil {
+			upgradeableCell(r), notes); err != nil {
 			return err
 		}
 	}
@@ -285,16 +285,6 @@ func roleCell(r bootimage.ClusterDriftReport, role bootimage.Role) string {
 		}
 	}
 	return "-"
-}
-
-func mgmtCell(r bootimage.ClusterDriftReport) string {
-	if r.BootImageMgmtEnabled == nil {
-		return "-"
-	}
-	if *r.BootImageMgmtEnabled {
-		return "managed"
-	}
-	return "pinned"
 }
 
 func upgradeableCell(r bootimage.ClusterDriftReport) string {

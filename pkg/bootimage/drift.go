@@ -52,14 +52,11 @@ type RoleFinding struct {
 	Detail       string   `json:"detail,omitempty"`
 }
 
-// MgmtState captures how (and whether) boot images are managed on the cluster,
-// which is what makes a drift verdict actionable: MCO-managed drift self-heals,
-// pinned/unmanaged drift needs manual remediation. It also surfaces MCO's own
-// authoritative skew signal.
+// MgmtState carries read-only facts from the cluster that accompany the drift
+// verdict: the boot-image skew mode and the machine-config ClusterOperator
+// Upgradeable condition.
 type MgmtState struct {
-	// BootImageMgmtEnabled is nil when it could not be determined.
-	BootImageMgmtEnabled *bool  `json:"boot_image_mgmt_enabled,omitempty"`
-	SkewMode             string `json:"skew_mode,omitempty"`
+	SkewMode string `json:"skew_mode,omitempty"`
 	// machine-config ClusterOperator Upgradeable condition.
 	UpgradeableStatus  string `json:"machine_config_upgradeable,omitempty"`
 	UpgradeableReason  string `json:"machine_config_upgradeable_reason,omitempty"`
@@ -99,10 +96,9 @@ type ClusterDriftReport struct {
 	Status    Status `json:"status"`
 	Reachable bool   `json:"reachable"`
 
-	BootImageMgmtEnabled *bool  `json:"boot_image_mgmt_enabled,omitempty"`
-	SkewMode             string `json:"skew_mode,omitempty"`
-	Upgradeable          string `json:"machine_config_upgradeable,omitempty"`
-	CPMSState            string `json:"cpms_state,omitempty"`
+	SkewMode    string `json:"skew_mode,omitempty"`
+	Upgradeable string `json:"machine_config_upgradeable,omitempty"`
+	CPMSState   string `json:"cpms_state,omitempty"`
 
 	Reasons []string      `json:"reasons,omitempty"`
 	Roles   []RoleFinding `json:"roles,omitempty"`
@@ -175,7 +171,6 @@ type ReadStatus struct {
 func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}, mgmt MgmtState, reads ReadStatus) ClusterDriftReport {
 	rep := base
 	rep.Reachable = true
-	rep.BootImageMgmtEnabled = mgmt.BootImageMgmtEnabled
 	rep.SkewMode = mgmt.SkewMode
 	rep.Upgradeable = mgmt.UpgradeableStatus
 	rep.CPMSState = obs.CPMSState
@@ -186,38 +181,21 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 		return rep
 	}
 
-	// Masters: prefer the actual master Machine AMIs; fall back to the CPMS
-	// template only when no master Machines were read.
-	var masterF RoleFinding
-	if len(obs.MasterAMIs) > 0 {
-		masterF = assess(RoleMaster, obs.MasterAMIs, expected)
-	} else if len(obs.CPMSTemplateAMIs) > 0 {
-		masterF = assess(RoleMaster, obs.CPMSTemplateAMIs, expected)
-		masterF.Detail = appendDetail(masterF.Detail, "no master Machines read; assessed from CPMS template")
-	} else {
-		masterF = RoleFinding{Role: RoleMaster}
+	// Masters: the master AMIs in use, plus the CPMS template when the CPMS is
+	// Active (the template an Active CPMS would apply to a replaced master). An
+	// Inactive CPMS is not applied, so its template is not counted.
+	masterAMIs := copySet(obs.MasterAMIs)
+	if obs.CPMSState == "Active" {
+		for ami := range obs.CPMSTemplateAMIs {
+			masterAMIs[ami] = struct{}{}
+		}
 	}
+	masterF := assess(RoleMaster, masterAMIs, expected)
 	workerF := assess(RoleWorker, obs.WorkerAMIs, expected)
 	infraF := assess(RoleInfra, obs.InfraAMIs, expected)
 	rep.Roles = []RoleFinding{masterF, workerF, infraF}
 
 	anyDrift := masterF.Drifted || workerF.Drifted || infraF.Drifted
-
-	// Stale CPMS template: not a roll risk (healthy masters are not rolled for a
-	// boot-image-only diff), but a replaced master would use the stale image.
-	cpmsTemplateStale := setHasOutlier(obs.CPMSTemplateAMIs, expected)
-	if cpmsTemplateStale {
-		if obs.CPMSState == "Active" {
-			rep.Reasons = append(rep.Reasons, "CPMS template AMI stale (CPMS Active); healthy masters are not rolled by this - a replaced master would use the stale image until the template is reconciled")
-			anyDrift = true
-		} else if obs.CPMSState != "" {
-			rep.Reasons = append(rep.Reasons, "CPMS template AMI stale but CPMS is "+obs.CPMSState+" (informational)")
-		}
-	}
-
-	if masterF.Drifted && !workerF.Drifted && len(workerF.ObservedAMIs) > 0 {
-		rep.Reasons = append(rep.Reasons, "master image stale while worker images are current")
-	}
 
 	if len(obs.MastersStuckProvisioned) > 0 {
 		rep.Reasons = append(rep.Reasons, "master Machine(s) stuck in Provisioned: "+joinComma(obs.MastersStuckProvisioned))
@@ -242,39 +220,19 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 
 	if anyDrift {
 		rep.Status = StatusDrift
-
-		// MCO boot-image management applies to worker/infra MachineSets: it
-		// updates the template so new machines use the current image, but does
-		// not roll existing nodes.
-		if workerF.Drifted || infraF.Drifted {
-			switch {
-			case mgmt.BootImageMgmtEnabled == nil:
-				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management state unknown")
-			case *mgmt.BootImageMgmtEnabled:
-				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management enabled - new machines use the current image; existing drifted nodes need replacement")
-			default:
-				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management disabled/pinned - MCO will NOT self-heal; manual remediation required")
-			}
-		}
-
-		// Master drift is not reconciled by MCO: healthy masters are not rolled.
-		if masterF.Drifted {
-			rep.Reasons = append(rep.Reasons, "master: boot-image drift is not auto-remediated (healthy masters are not rolled); remediate manually if required")
-		}
 	} else {
 		rep.Status = StatusOK
 	}
 
-	// Surface MCO's own authoritative skew block regardless of AMI verdict.
-	if mgmt.UpgradeableStatus == "False" {
-		msg := "machine-config ClusterOperator Upgradeable=False"
-		if mgmt.UpgradeableReason != "" {
-			msg += " (" + mgmt.UpgradeableReason + ")"
-		}
-		rep.Reasons = append(rep.Reasons, msg)
-	}
-
 	return rep
+}
+
+func copySet(m map[string]struct{}) map[string]struct{} {
+	out := make(map[string]struct{}, len(m))
+	for k := range m {
+		out[k] = struct{}{}
+	}
+	return out
 }
 
 func assess(role Role, observed, expected map[string]struct{}) RoleFinding {
@@ -291,16 +249,6 @@ func assess(role Role, observed, expected map[string]struct{}) RoleFinding {
 		f.Detail = appendDetail(f.Detail, "AMI(s) not in coreos-bootimages stream: "+joinComma(unknown))
 	}
 	return f
-}
-
-// setHasOutlier reports whether any member of s is absent from expected.
-func setHasOutlier(s, expected map[string]struct{}) bool {
-	for ami := range s {
-		if _, ok := expected[ami]; !ok {
-			return true
-		}
-	}
-	return false
 }
 
 func appendDetail(existing, add string) string {

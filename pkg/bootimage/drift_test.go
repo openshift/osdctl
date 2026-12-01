@@ -23,15 +23,13 @@ func findRole(r ClusterDriftReport, role Role) RoleFinding {
 	return RoleFinding{}
 }
 
-func boolp(b bool) *bool { return &b }
-
 // completeReads represents a scan where all required resources were read.
 var completeReads = ReadStatus{MastersRead: true, MachineSetsRead: true}
 
 // verdict calls Verdict assuming a complete scan, for the tests that exercise
 // classification independent of read-completeness.
-func verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}, mgmt MgmtState) ClusterDriftReport {
-	return Verdict(base, obs, expected, mgmt, completeReads)
+func verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}) ClusterDriftReport {
+	return Verdict(base, obs, expected, MgmtState{}, completeReads)
 }
 
 func hasReason(r ClusterDriftReport, substr string) bool {
@@ -49,9 +47,12 @@ func TestVerdict_AllCurrent(t *testing.T) {
 		WorkerAMIs: set("ami-1"),
 		InfraAMIs:  set("ami-1"),
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-1", "ami-2"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	r := verdict(ClusterDriftReport{}, obs, set("ami-1", "ami-2"))
 	if r.Status != StatusOK {
 		t.Fatalf("expected ok, got %s (%v)", r.Status, r.Reasons)
+	}
+	if len(r.Reasons) != 0 {
+		t.Fatalf("a clean cluster should carry no reasons, got %v", r.Reasons)
 	}
 }
 
@@ -61,7 +62,7 @@ func TestVerdict_WorkerDrift(t *testing.T) {
 		WorkerAMIs: set("ami-stale"),
 		InfraAMIs:  set("ami-current"),
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"))
 	if r.Status != StatusDrift {
 		t.Fatalf("expected drift, got %s", r.Status)
 	}
@@ -71,61 +72,34 @@ func TestVerdict_WorkerDrift(t *testing.T) {
 	if findRole(r, RoleMaster).Drifted {
 		t.Fatal("master should not be drifted")
 	}
+	// No advisory statements - just the drift verdict and the per-role detail.
+	if len(r.Reasons) != 0 {
+		t.Fatalf("expected no advisory reasons, got %v", r.Reasons)
+	}
 }
 
 func TestVerdict_MasterDriftFromActualMachines(t *testing.T) {
-	// Masters are assessed from actual Machine AMIs, not the CPMS template.
 	obs := Observed{
 		MasterAMIs: set("ami-old"),
 		WorkerAMIs: set("ami-current"),
 		InfraAMIs:  set("ami-current"),
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{})
-	if !findRole(r, RoleMaster).Drifted {
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"))
+	if r.Status != StatusDrift {
+		t.Fatalf("expected drift, got %s", r.Status)
+	}
+	m := findRole(r, RoleMaster)
+	if !m.Drifted {
 		t.Fatal("expected master drift from actual Machine AMIs")
 	}
-	if !hasReason(r, "master image stale while worker images are current") {
-		t.Fatalf("expected master-stale-while-workers-current reason, got %v", r.Reasons)
+	if m.Detail == "" {
+		t.Fatal("expected detail naming the stale AMI")
 	}
 }
 
-func TestVerdict_MasterDriftGuidanceIsRoleAware(t *testing.T) {
-	// Masters drifted, workers/infra current: guidance must say master drift is
-	// not auto-remediated, and must NOT claim MCO reconciles for this cluster.
-	obs := Observed{
-		MasterAMIs: set("ami-old"),
-		WorkerAMIs: set("ami-current"),
-		InfraAMIs:  set("ami-current"),
-	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
-	if !hasReason(r, "master: boot-image drift is not auto-remediated") {
-		t.Fatalf("expected master not-auto-remediated reason, got %v", r.Reasons)
-	}
-	if hasReason(r, "new machines use the current image") {
-		t.Fatalf("must not give worker/infra reconcile guidance when only masters drift, got %v", r.Reasons)
-	}
-}
-
-func TestVerdict_WorkerDriftGuidanceScoped(t *testing.T) {
-	// Workers drifted, masters current: guidance is worker/infra-scoped, with no
-	// master remediation note.
-	obs := Observed{
-		MasterAMIs: set("ami-current"),
-		WorkerAMIs: set("ami-old"),
-		InfraAMIs:  set("ami-current"),
-	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
-	if !hasReason(r, "worker/infra: boot-image management enabled") {
-		t.Fatalf("expected worker/infra reconcile guidance, got %v", r.Reasons)
-	}
-	if hasReason(r, "master: boot-image drift") {
-		t.Fatalf("must not give master guidance when masters are current, got %v", r.Reasons)
-	}
-}
-
-func TestVerdict_InactiveCPMSStaleIsInformationalOnly(t *testing.T) {
-	// Actual masters current, but an Inactive CPMS has a stale template: should
-	// not be counted as drift (no master-roll risk), only noted.
+func TestVerdict_InactiveCPMSStaleIsNotDrift(t *testing.T) {
+	// Masters current, but an Inactive CPMS has a stale template. An Inactive
+	// CPMS is not applied, so its template is not counted - no drift.
 	obs := Observed{
 		MasterAMIs:       set("ami-current"),
 		WorkerAMIs:       set("ami-current"),
@@ -133,16 +107,18 @@ func TestVerdict_InactiveCPMSStaleIsInformationalOnly(t *testing.T) {
 		CPMSState:        "Inactive",
 		CPMSTemplateAMIs: set("ami-old"),
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"))
 	if r.Status != StatusOK {
 		t.Fatalf("Inactive CPMS stale template should not be drift, got %s (%v)", r.Status, r.Reasons)
 	}
-	if !hasReason(r, "Inactive") {
-		t.Fatalf("expected informational Inactive CPMS note, got %v", r.Reasons)
+	if findRole(r, RoleMaster).Drifted {
+		t.Fatal("master should not be drifted for an Inactive CPMS")
 	}
 }
 
-func TestVerdict_ActiveCPMSStaleIsDrift(t *testing.T) {
+func TestVerdict_ActiveCPMSStaleCountsAsMasterDrift(t *testing.T) {
+	// Masters themselves current, but an Active CPMS template is stale: the
+	// template an Active CPMS would apply is drifted, so master is drifted.
 	obs := Observed{
 		MasterAMIs:       set("ami-current"),
 		WorkerAMIs:       set("ami-current"),
@@ -150,25 +126,12 @@ func TestVerdict_ActiveCPMSStaleIsDrift(t *testing.T) {
 		CPMSState:        "Active",
 		CPMSTemplateAMIs: set("ami-old"),
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"))
 	if r.Status != StatusDrift {
 		t.Fatalf("Active CPMS stale template should be drift, got %s", r.Status)
 	}
-	// The CPMS boot-image fix means healthy masters are not rolled; the message
-	// must say so and must NOT warn about a roll risk.
-	if !hasReason(r, "healthy masters are not rolled") {
-		t.Fatalf("expected no-roll reason, got %v", r.Reasons)
-	}
-	if hasReason(r, "may roll masters") {
-		t.Fatalf("stale CPMS template must not be reported as a roll risk, got %v", r.Reasons)
-	}
-}
-
-func TestVerdict_PinnedDriftFlaggedUnmanaged(t *testing.T) {
-	obs := Observed{WorkerAMIs: set("ami-stale"), MasterAMIs: set("ami-current"), InfraAMIs: set("ami-current")}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(false)})
-	if !hasReason(r, "will NOT self-heal") {
-		t.Fatalf("expected pinned/unmanaged remediation reason, got %v", r.Reasons)
+	if !findRole(r, RoleMaster).Drifted {
+		t.Fatal("expected master drift from Active CPMS template")
 	}
 }
 
@@ -179,18 +142,18 @@ func TestVerdict_StuckProvisionedMaster(t *testing.T) {
 		InfraAMIs:               set("ami-current"),
 		MastersStuckProvisioned: []string{"master-0"},
 	}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{})
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"))
 	if !hasReason(r, "stuck in Provisioned") {
 		t.Fatalf("expected stuck-Provisioned reason, got %v", r.Reasons)
 	}
 }
 
-func TestVerdict_UpgradeableFalseSurfaced(t *testing.T) {
+func TestVerdict_UpgradeableReportedAsField(t *testing.T) {
 	obs := Observed{MasterAMIs: set("ami-current"), WorkerAMIs: set("ami-current"), InfraAMIs: set("ami-current")}
-	r := verdict(ClusterDriftReport{}, obs, set("ami-current"),
-		MgmtState{UpgradeableStatus: "False", UpgradeableReason: "ClusterBootImageSkewError"})
-	if !hasReason(r, "Upgradeable=False") || !hasReason(r, "ClusterBootImageSkewError") {
-		t.Fatalf("expected Upgradeable=False surfaced, got %v", r.Reasons)
+	r := Verdict(ClusterDriftReport{}, obs, set("ami-current"),
+		MgmtState{UpgradeableStatus: "False", UpgradeableReason: "ClusterBootImageSkewError"}, completeReads)
+	if r.Upgradeable != "False" {
+		t.Fatalf("expected Upgradeable field False, got %q", r.Upgradeable)
 	}
 }
 
@@ -229,7 +192,7 @@ func TestInventory_FallsBackToCPMSTemplateForMasters(t *testing.T) {
 
 func TestVerdict_NoExpectedIsUnknown(t *testing.T) {
 	obs := Observed{MasterAMIs: set("ami-1")}
-	r := verdict(ClusterDriftReport{}, obs, set(), MgmtState{})
+	r := verdict(ClusterDriftReport{}, obs, set())
 	if r.Status != StatusUnknown {
 		t.Fatalf("expected unknown when no expected AMIs, got %s", r.Status)
 	}
@@ -239,8 +202,7 @@ func TestVerdict_IncompleteScanNotOK(t *testing.T) {
 	// MachineSet list failed: workers/infra empty but unverified. Masters current.
 	obs := Observed{MasterAMIs: set("ami-current")}
 	r := Verdict(ClusterDriftReport{}, obs, set("ami-current"),
-		MgmtState{BootImageMgmtEnabled: boolp(true)},
-		ReadStatus{MastersRead: true, MachineSetsRead: false})
+		MgmtState{}, ReadStatus{MastersRead: true, MachineSetsRead: false})
 	if r.Status != StatusUnknown {
 		t.Fatalf("incomplete scan must not be ok, got %s", r.Status)
 	}
@@ -253,73 +215,12 @@ func TestVerdict_IncompleteScanPreservesDrift(t *testing.T) {
 	// Masters read and drifted; MachineSets failed. Drift must be preserved.
 	obs := Observed{MasterAMIs: set("ami-old")}
 	r := Verdict(ClusterDriftReport{}, obs, set("ami-current"),
-		MgmtState{BootImageMgmtEnabled: boolp(true)},
-		ReadStatus{MastersRead: true, MachineSetsRead: false})
+		MgmtState{}, ReadStatus{MastersRead: true, MachineSetsRead: false})
 	if r.Status != StatusDrift {
 		t.Fatalf("detected drift must be preserved despite incomplete scan, got %s", r.Status)
 	}
 	if !hasReason(r, "incomplete scan") {
 		t.Fatalf("expected incomplete-scan reason, got %v", r.Reasons)
-	}
-}
-
-func TestBootImageMgmt_VersionDefault(t *testing.T) {
-	mcNoField := map[string]interface{}{"spec": map[string]interface{}{}}
-	// 4.18: AWS default off when managedBootImages unset.
-	if got := bootImageMgmtEnabled(mcNoField, "4.18.20"); got == nil || *got {
-		t.Fatalf("4.18 unset should be disabled, got %v", got)
-	}
-	// 4.19+: AWS default on.
-	if got := bootImageMgmtEnabled(mcNoField, "4.19.5"); got == nil || !*got {
-		t.Fatalf("4.19 unset should be enabled, got %v", got)
-	}
-	// Unparseable version: unknown.
-	if got := bootImageMgmtEnabled(mcNoField, "weird"); got != nil {
-		t.Fatalf("unparseable version should be unknown(nil), got %v", got)
-	}
-}
-
-func TestBootImageMgmt_PartialSelectionIsUnknown(t *testing.T) {
-	mc := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"managedBootImages": map[string]interface{}{
-				"machineManagers": []interface{}{
-					map[string]interface{}{
-						"resource":  "machinesets",
-						"selection": map[string]interface{}{"mode": "Partial"},
-					},
-				},
-			},
-		},
-	}
-	if got := bootImageMgmtEnabled(mc, "4.22.0"); got != nil {
-		t.Fatalf("Partial selection should be unknown(nil), got %v", got)
-	}
-}
-
-func TestBootImageMgmt_AllSelectionEnabled(t *testing.T) {
-	mc := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"managedBootImages": map[string]interface{}{
-				"machineManagers": []interface{}{
-					map[string]interface{}{"selection": map[string]interface{}{"mode": "All"}},
-				},
-			},
-		},
-	}
-	if got := bootImageMgmtEnabled(mc, "4.22.0"); got == nil || !*got {
-		t.Fatalf("All selection should be enabled, got %v", got)
-	}
-}
-
-func TestBootImageMgmt_EmptyManagersDisabled(t *testing.T) {
-	mc := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"managedBootImages": map[string]interface{}{"machineManagers": []interface{}{}},
-		},
-	}
-	if got := bootImageMgmtEnabled(mc, "4.22.0"); got == nil || *got {
-		t.Fatalf("empty machineManagers should be disabled, got %v", got)
 	}
 }
 
@@ -462,9 +363,6 @@ func TestObservedFromCluster_StuckProvisioned(t *testing.T) {
 
 func TestExtractMgmtState(t *testing.T) {
 	mc := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"managedBootImages": map[string]interface{}{"machineManagers": []interface{}{}},
-		},
 		"status": map[string]interface{}{
 			"bootImageSkewEnforcementStatus": map[string]interface{}{"mode": "Manual"},
 		},
@@ -477,10 +375,7 @@ func TestExtractMgmtState(t *testing.T) {
 			},
 		},
 	}
-	st := ExtractMgmtState(mc, co, "4.22.22")
-	if st.BootImageMgmtEnabled == nil || *st.BootImageMgmtEnabled {
-		t.Fatalf("expected management disabled (empty machineManagers), got %v", st.BootImageMgmtEnabled)
-	}
+	st := ExtractMgmtState(mc, co)
 	if st.SkewMode != "Manual" {
 		t.Fatalf("expected skew mode Manual, got %q", st.SkewMode)
 	}

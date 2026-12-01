@@ -2,7 +2,6 @@ package bootimage
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 )
 
@@ -103,15 +102,12 @@ func ObservedFromCluster(cpms map[string]interface{}, machineSets, masterMachine
 	return obs
 }
 
-// ExtractMgmtState reads the boot-image management posture from the
-// MachineConfiguration object and the machine-config ClusterOperator. Either may
-// be nil (e.g. not found or not readable); fields are best-effort. version is the
-// cluster's OpenShift version, needed to resolve the default when
-// managedBootImages is unset (the AWS default changed across releases).
-func ExtractMgmtState(machineConfig, machineConfigCO map[string]interface{}, version string) MgmtState {
+// ExtractMgmtState reads the boot-image skew mode from the MachineConfiguration
+// object and the Upgradeable condition from the machine-config ClusterOperator.
+// Either may be nil (not found or not readable); fields are best-effort.
+func ExtractMgmtState(machineConfig, machineConfigCO map[string]interface{}) MgmtState {
 	st := MgmtState{}
 	if machineConfig != nil {
-		st.BootImageMgmtEnabled = bootImageMgmtEnabled(machineConfig, version)
 		// Skew mode may live under status or spec depending on version.
 		st.SkewMode = firstNonEmpty(
 			nestedString(machineConfig, "status", "bootImageSkewEnforcementStatus", "mode"),
@@ -125,80 +121,6 @@ func ExtractMgmtState(machineConfig, machineConfigCO map[string]interface{}, ver
 		st.UpgradeableMessage = message
 	}
 	return st
-}
-
-// bootImageMgmtEnabled reports whether MCO reconciles boot images for the
-// cluster's MachineSets, returning nil ("unknown") when it cannot be determined
-// confidently. Unset managedBootImages uses the version default; an empty
-// machineManagers list is disabled; a non-"All" selection mode (e.g. Partial) is
-// unknown since per-resource selection is not evaluated here.
-func bootImageMgmtEnabled(mc map[string]interface{}, version string) *bool {
-	t, f := true, false
-	spec, ok := mc["spec"].(map[string]interface{})
-	if !ok {
-		return defaultMgmtForVersion(version)
-	}
-	mbi, ok := spec["managedBootImages"]
-	if !ok || mbi == nil {
-		return defaultMgmtForVersion(version)
-	}
-	mbiMap, ok := mbi.(map[string]interface{})
-	if !ok {
-		return defaultMgmtForVersion(version)
-	}
-	managers, ok := mbiMap["machineManagers"].([]interface{})
-	if !ok {
-		return defaultMgmtForVersion(version)
-	}
-	if len(managers) == 0 {
-		return &f
-	}
-	for _, m := range managers {
-		mm, ok := m.(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		if mode := nestedString(mm, "selection", "mode"); mode != "All" {
-			// Partial or unrecognized selection: we cannot say whether a given
-			// drifted MachineSet is actually managed without evaluating labels.
-			return nil
-		}
-	}
-	return &t
-}
-
-// defaultMgmtForVersion returns the AWS default for managedBootImages when it is
-// unset: disabled before 4.19, enabled from 4.19 onward. Returns nil when the
-// version cannot be parsed, so the caller reports the state as unknown rather
-// than guessing.
-func defaultMgmtForVersion(version string) *bool {
-	t, f := true, false
-	major, minor, ok := parseMajorMinor(version)
-	if !ok {
-		return nil
-	}
-	if major > 4 || (major == 4 && minor >= 19) {
-		return &t
-	}
-	return &f
-}
-
-// parseMajorMinor extracts the major and minor numbers from an OpenShift version
-// string such as "4.22.22" or "4.15.0-0.nightly-...".
-func parseMajorMinor(version string) (major, minor int, ok bool) {
-	parts := strings.SplitN(version, ".", 3)
-	if len(parts) < 2 {
-		return 0, 0, false
-	}
-	maj, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-	if err != nil {
-		return 0, 0, false
-	}
-	min, err := strconv.Atoi(strings.TrimSpace(parts[1]))
-	if err != nil {
-		return 0, 0, false
-	}
-	return maj, min, true
 }
 
 // upgradeableCondition returns the status/reason/message of the Upgradeable
