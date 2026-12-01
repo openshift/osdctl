@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"text/tabwriter"
@@ -52,10 +53,15 @@ of expected AMIs published in that cluster's coreos-bootimages ConfigMap, and
 reports masters, workers and infra separately.
 
 Pass a cluster identifier to scan a single cluster, or --fleet to scan all
-managed, non-HCP AWS clusters. ROSA HCP is out of scope (its worker boot images
-are managed by NodePools/HyperShift) and GCP uses a different image model that is
-not yet supported. Clusters that are not reachable or not yet installed are
-reported as "unknown".
+managed, non-HCP AWS clusters.
+
+Drift is assessed for OSD. For ROSA the expected boot image is resolved by
+clusters-service (not the in-cluster coreos-bootimages), so ROSA clusters are
+reported as "inventory" - their boot-image AMIs are listed but not classified as
+drift/no-drift. ROSA HCP is out of scope (worker boot images are managed by
+NodePools/HyperShift) and GCP uses a different image model that is not yet
+supported. Clusters that are not reachable or not yet installed are reported as
+"unknown".
 
 Note: fleet mode performs a backplane login per cluster, which is slow and
 generates access records at scale; it is a stopgap pending a server-side
@@ -236,13 +242,15 @@ func printTable(reports []bootimage.ClusterDriftReport) error {
 	if _, err := fmt.Fprintln(w, "CLUSTER\tID\tPRODUCT\tREGION\tVERSION\tSTATUS\tMASTERS\tWORKERS\tINFRA\tMGMT\tUPGRADEABLE\tNOTES"); err != nil {
 		return err
 	}
-	var drift, unknown int
+	var drift, unknown, inventory int
 	for _, r := range reports {
 		switch r.Status {
 		case bootimage.StatusDrift:
 			drift++
 		case bootimage.StatusUnknown:
 			unknown++
+		case bootimage.StatusInventory:
+			inventory++
 		}
 		notes := joinReasons(r)
 		if _, err := fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
@@ -255,19 +263,23 @@ func printTable(reports []bootimage.ClusterDriftReport) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	_, err := fmt.Printf("\n%d cluster(s): %d drift, %d unknown, %d ok\n",
-		len(reports), drift, unknown, len(reports)-drift-unknown)
+	_, err := fmt.Printf("\n%d cluster(s): %d drift, %d unknown, %d inventory (ROSA), %d ok\n",
+		len(reports), drift, unknown, inventory, len(reports)-drift-unknown-inventory)
 	return err
 }
 
 func roleCell(r bootimage.ClusterDriftReport, role bootimage.Role) string {
 	for _, f := range r.Roles {
 		if f.Role == role {
-			if f.Drifted {
-				return "DRIFT"
-			}
 			if len(f.ObservedAMIs) == 0 {
 				return "-"
+			}
+			// Inventory rows (ROSA) list the AMIs rather than a drift verdict.
+			if r.Status == bootimage.StatusInventory {
+				return strings.Join(f.ObservedAMIs, ",")
+			}
+			if f.Drifted {
+				return "DRIFT"
 			}
 			return "ok"
 		}

@@ -12,10 +12,15 @@ of expected AMIs published in that cluster's coreos-bootimages ConfigMap, and
 reports masters, workers and infra separately.
 
 Pass a cluster identifier to scan a single cluster, or --fleet to scan all
-managed, non-HCP AWS clusters. ROSA HCP is out of scope (its worker boot images
-are managed by NodePools/HyperShift) and GCP uses a different image model that is
-not yet supported. Clusters that are not reachable or not yet installed are
-reported as "unknown".
+managed, non-HCP AWS clusters.
+
+Drift is assessed for OSD. For ROSA the expected boot image is resolved by
+clusters-service (not the in-cluster coreos-bootimages), so ROSA clusters are
+reported as "inventory" - their boot-image AMIs are listed but not classified as
+drift/no-drift. ROSA HCP is out of scope (worker boot images are managed by
+NodePools/HyperShift) and GCP uses a different image model that is not yet
+supported. Clusters that are not reachable or not yet installed are reported as
+"unknown".
 
 Note: fleet mode performs a backplane login per cluster, which is slow and
 generates access records at scale; it is a stopgap pending a server-side

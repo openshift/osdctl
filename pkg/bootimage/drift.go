@@ -28,6 +28,11 @@ const (
 	StatusOK      Status = "ok"
 	StatusDrift   Status = "drift"
 	StatusUnknown Status = "unknown"
+	// StatusInventory means the observed AMIs are listed but drift was not
+	// assessed. Used for ROSA, whose expected boot image is resolved by
+	// clusters-service (not the in-cluster coreos-bootimages), so comparing
+	// against coreos-bootimages here would produce false positives.
+	StatusInventory Status = "inventory"
 )
 
 // Role groups machines by their function in the cluster.
@@ -106,6 +111,52 @@ type ClusterDriftReport struct {
 	Warnings []string `json:"warnings,omitempty"`
 	// Error is set when the scan could not be completed at all for this cluster.
 	Error string `json:"error,omitempty"`
+}
+
+// Inventory produces an observed-AMI listing without a drift verdict. It is used
+// for products (ROSA) whose expected boot image is not derivable from the
+// in-cluster coreos-bootimages ConfigMap. It still surfaces control-plane state
+// and MCO's skew signal, which remain meaningful regardless of product.
+func Inventory(base ClusterDriftReport, obs Observed, mgmt MgmtState, reads ReadStatus) ClusterDriftReport {
+	rep := base
+	rep.Reachable = true
+	rep.Status = StatusInventory
+	rep.CPMSState = obs.CPMSState
+	rep.SkewMode = mgmt.SkewMode
+	rep.Upgradeable = mgmt.UpgradeableStatus
+
+	masterAMIs := obs.MasterAMIs
+	if len(masterAMIs) == 0 {
+		masterAMIs = obs.CPMSTemplateAMIs
+	}
+	rep.Roles = []RoleFinding{
+		{Role: RoleMaster, ObservedAMIs: sortedKeys(masterAMIs)},
+		{Role: RoleWorker, ObservedAMIs: sortedKeys(obs.WorkerAMIs)},
+		{Role: RoleInfra, ObservedAMIs: sortedKeys(obs.InfraAMIs)},
+	}
+
+	rep.Reasons = append(rep.Reasons, "ROSA: boot-image AMIs listed; drift not assessed (expected image resolved by clusters-service)")
+	if len(obs.MastersStuckProvisioned) > 0 {
+		rep.Reasons = append(rep.Reasons, "master Machine(s) stuck in Provisioned: "+joinComma(obs.MastersStuckProvisioned))
+	}
+	if mgmt.UpgradeableStatus == "False" {
+		msg := "machine-config ClusterOperator Upgradeable=False"
+		if mgmt.UpgradeableReason != "" {
+			msg += " (" + mgmt.UpgradeableReason + ")"
+		}
+		rep.Reasons = append(rep.Reasons, msg)
+	}
+	if !reads.MastersRead || !reads.MachineSetsRead {
+		var missing []string
+		if !reads.MastersRead {
+			missing = append(missing, "master Machines")
+		}
+		if !reads.MachineSetsRead {
+			missing = append(missing, "MachineSets")
+		}
+		rep.Warnings = append(rep.Warnings, "incomplete inventory: could not read "+joinComma(missing))
+	}
+	return rep
 }
 
 // ReadStatus records whether the resources required for a confident verdict were

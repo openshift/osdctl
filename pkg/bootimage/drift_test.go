@@ -155,6 +155,39 @@ func TestVerdict_UpgradeableFalseSurfaced(t *testing.T) {
 	}
 }
 
+func TestInventory_ListsAMIsWithoutVerdict(t *testing.T) {
+	obs := Observed{
+		MasterAMIs: set("ami-m"),
+		WorkerAMIs: set("ami-w1", "ami-w2"),
+		InfraAMIs:  set("ami-i"),
+		CPMSState:  "Active",
+	}
+	r := Inventory(ClusterDriftReport{Product: "rosa"}, obs,
+		MgmtState{UpgradeableStatus: "True"},
+		ReadStatus{MastersRead: true, MachineSetsRead: true})
+	if r.Status != StatusInventory {
+		t.Fatalf("expected inventory status, got %s", r.Status)
+	}
+	if !hasReason(r, "drift not assessed") {
+		t.Fatalf("expected drift-not-assessed reason, got %v", r.Reasons)
+	}
+	w := findRole(r, RoleWorker)
+	if len(w.ObservedAMIs) != 2 || w.Drifted {
+		t.Fatalf("expected 2 worker AMIs and no drift flag, got %+v", w)
+	}
+	if m := findRole(r, RoleMaster); len(m.ObservedAMIs) != 1 {
+		t.Fatalf("expected 1 master AMI, got %+v", m)
+	}
+}
+
+func TestInventory_FallsBackToCPMSTemplateForMasters(t *testing.T) {
+	obs := Observed{CPMSTemplateAMIs: set("ami-cpms"), CPMSState: "Active"}
+	r := Inventory(ClusterDriftReport{Product: "rosa"}, obs, MgmtState{}, ReadStatus{MastersRead: true, MachineSetsRead: true})
+	if m := findRole(r, RoleMaster); len(m.ObservedAMIs) != 1 || m.ObservedAMIs[0] != "ami-cpms" {
+		t.Fatalf("expected master AMI from CPMS template, got %+v", m)
+	}
+}
+
 func TestVerdict_NoExpectedIsUnknown(t *testing.T) {
 	obs := Observed{MasterAMIs: set("ami-1")}
 	r := verdict(ClusterDriftReport{}, obs, set(), MgmtState{})

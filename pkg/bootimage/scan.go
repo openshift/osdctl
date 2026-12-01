@@ -15,6 +15,9 @@ const (
 	mcoNamespace        = "openshift-machine-config-operator"
 	coreosBootimagesCM  = "coreos-bootimages"
 	masterRoleSelector  = "machine.openshift.io/cluster-api-machine-role=master"
+	// productROSA is the OCM product id for ROSA (Classic). ROSA HCP is filtered
+	// out before scanning, so a ROSA product id here means ROSA Classic.
+	productROSA = "rosa"
 )
 
 var (
@@ -70,6 +73,19 @@ func ScanCluster(ctx context.Context, dyn dynamic.Interface, base ClusterDriftRe
 	co, err := getOne(ctx, dyn, clusterOperatorGVR, "", "machine-config")
 	warn("machine-config ClusterOperator", err)
 
+	obs := ObservedFromCluster(cpms, machineSets, masterMachines)
+	mgmt := ExtractMgmtState(mc, co, base.Version)
+	reads := ReadStatus{MastersRead: masterErr == nil, MachineSetsRead: msErr == nil}
+
+	// ROSA's expected boot image is resolved by clusters-service, not by the
+	// in-cluster coreos-bootimages ConfigMap, so comparing here would be wrong.
+	// List the observed AMIs instead of asserting drift.
+	if base.Product == productROSA {
+		rep := Inventory(base, obs, mgmt, reads)
+		rep.Warnings = append(rep.Warnings, warnings...)
+		return rep
+	}
+
 	cm, err := getOne(ctx, dyn, configMapGVR, mcoNamespace, coreosBootimagesCM)
 	if err != nil {
 		// Without the expected set we cannot make a verdict, but we did reach the
@@ -82,10 +98,6 @@ func ScanCluster(ctx context.Context, dyn dynamic.Interface, base ClusterDriftRe
 	}
 
 	expected := ExpectedAMIsForRegion(cm, base.Region)
-	obs := ObservedFromCluster(cpms, machineSets, masterMachines)
-	mgmt := ExtractMgmtState(mc, co, base.Version)
-	reads := ReadStatus{MastersRead: masterErr == nil, MachineSetsRead: msErr == nil}
-
 	rep := Verdict(base, obs, expected, mgmt, reads)
 	rep.Warnings = append(rep.Warnings, warnings...)
 	return rep
