@@ -242,15 +242,24 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 
 	if anyDrift {
 		rep.Status = StatusDrift
-		// Make the drift actionable by stating whether MCO will self-heal it.
-		if mgmt.BootImageMgmtEnabled != nil {
-			if *mgmt.BootImageMgmtEnabled {
-				rep.Reasons = append(rep.Reasons, "boot-image management enabled - MCO should reconcile new machines")
-			} else {
-				rep.Reasons = append(rep.Reasons, "boot-image management disabled/pinned - MCO will NOT self-heal; manual remediation required")
+
+		// MCO boot-image management applies to worker/infra MachineSets: it
+		// updates the template so new machines use the current image, but does
+		// not roll existing nodes.
+		if workerF.Drifted || infraF.Drifted {
+			switch {
+			case mgmt.BootImageMgmtEnabled == nil:
+				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management state unknown")
+			case *mgmt.BootImageMgmtEnabled:
+				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management enabled - new machines use the current image; existing drifted nodes need replacement")
+			default:
+				rep.Reasons = append(rep.Reasons, "worker/infra: boot-image management disabled/pinned - MCO will NOT self-heal; manual remediation required")
 			}
-		} else {
-			rep.Reasons = append(rep.Reasons, "boot-image management state unknown")
+		}
+
+		// Master drift is not reconciled by MCO: healthy masters are not rolled.
+		if masterF.Drifted {
+			rep.Reasons = append(rep.Reasons, "master: boot-image drift is not auto-remediated (healthy masters are not rolled); remediate manually if required")
 		}
 	} else {
 		rep.Status = StatusOK

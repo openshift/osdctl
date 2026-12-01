@@ -89,6 +89,40 @@ func TestVerdict_MasterDriftFromActualMachines(t *testing.T) {
 	}
 }
 
+func TestVerdict_MasterDriftGuidanceIsRoleAware(t *testing.T) {
+	// Masters drifted, workers/infra current: guidance must say master drift is
+	// not auto-remediated, and must NOT claim MCO reconciles for this cluster.
+	obs := Observed{
+		MasterAMIs: set("ami-old"),
+		WorkerAMIs: set("ami-current"),
+		InfraAMIs:  set("ami-current"),
+	}
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	if !hasReason(r, "master: boot-image drift is not auto-remediated") {
+		t.Fatalf("expected master not-auto-remediated reason, got %v", r.Reasons)
+	}
+	if hasReason(r, "new machines use the current image") {
+		t.Fatalf("must not give worker/infra reconcile guidance when only masters drift, got %v", r.Reasons)
+	}
+}
+
+func TestVerdict_WorkerDriftGuidanceScoped(t *testing.T) {
+	// Workers drifted, masters current: guidance is worker/infra-scoped, with no
+	// master remediation note.
+	obs := Observed{
+		MasterAMIs: set("ami-current"),
+		WorkerAMIs: set("ami-old"),
+		InfraAMIs:  set("ami-current"),
+	}
+	r := verdict(ClusterDriftReport{}, obs, set("ami-current"), MgmtState{BootImageMgmtEnabled: boolp(true)})
+	if !hasReason(r, "worker/infra: boot-image management enabled") {
+		t.Fatalf("expected worker/infra reconcile guidance, got %v", r.Reasons)
+	}
+	if hasReason(r, "master: boot-image drift") {
+		t.Fatalf("must not give master guidance when masters are current, got %v", r.Reasons)
+	}
+}
+
 func TestVerdict_InactiveCPMSStaleIsInformationalOnly(t *testing.T) {
 	// Actual masters current, but an Inactive CPMS has a stale template: should
 	// not be counted as drift (no master-roll risk), only noted.
