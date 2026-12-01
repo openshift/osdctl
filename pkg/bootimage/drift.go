@@ -203,11 +203,8 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 
 	anyDrift := masterF.Drifted || workerF.Drifted || infraF.Drifted
 
-	// CPMS template staleness. A stale template means a newly created or
-	// replaced master would come up on the stale boot image. It is NOT a roll
-	// risk: the CPMS boot-image fix means a boot-image-only difference in the
-	// CPMS template does not trigger replacement of healthy masters, so existing
-	// healthy masters are left in place.
+	// Stale CPMS template: not a roll risk (healthy masters are not rolled for a
+	// boot-image-only diff), but a replaced master would use the stale image.
 	cpmsTemplateStale := setHasOutlier(obs.CPMSTemplateAMIs, expected)
 	if cpmsTemplateStale {
 		if obs.CPMSState == "Active" {
@@ -226,9 +223,8 @@ func Verdict(base ClusterDriftReport, obs Observed, expected map[string]struct{}
 		rep.Reasons = append(rep.Reasons, "master Machine(s) stuck in Provisioned: "+joinComma(obs.MastersStuckProvisioned))
 	}
 
-	// An incomplete scan must never read as "ok": if a required observation was
-	// not read, we cannot rule out drift in it. Preserve any drift we did find,
-	// but downgrade a clean verdict to unknown.
+	// An incomplete scan must not read as "ok": downgrade a clean verdict to
+	// unknown, but keep any drift already found.
 	if !reads.MastersRead || !reads.MachineSetsRead {
 		var missing []string
 		if !reads.MastersRead {

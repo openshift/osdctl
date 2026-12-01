@@ -127,18 +127,11 @@ func ExtractMgmtState(machineConfig, machineConfigCO map[string]interface{}, ver
 	return st
 }
 
-// bootImageMgmtEnabled interprets spec.managedBootImages and returns whether MCO
-// will actively reconcile boot images for the cluster's MachineSets. It returns
-// nil ("unknown") whenever it cannot make that call confidently, so callers do
-// not emit wrong self-healing guidance:
-//   - managedBootImages unset: resolved from the version default (AWS boot-image
-//     management is off by default before 4.19, on from 4.19); unknown if the
-//     version cannot be parsed.
-//   - an explicit empty machineManagers list: disabled.
-//   - machineManagers with selection.mode other than "All" (e.g. "Partial",
-//     which only updates MachineSets carrying an opt-in label): unknown, since
-//     per-resource selection is not evaluated here.
-//   - machineManagers all selection.mode "All": enabled.
+// bootImageMgmtEnabled reports whether MCO reconciles boot images for the
+// cluster's MachineSets, returning nil ("unknown") when it cannot be determined
+// confidently. Unset managedBootImages uses the version default; an empty
+// machineManagers list is disabled; a non-"All" selection mode (e.g. Partial) is
+// unknown since per-resource selection is not evaluated here.
 func bootImageMgmtEnabled(mc map[string]interface{}, version string) *bool {
 	t, f := true, false
 	spec, ok := mc["spec"].(map[string]interface{})
