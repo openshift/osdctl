@@ -44,8 +44,9 @@ on:
     types: [created]
   pull_request:
     types: [opened, synchronize, ready_for_review, closed, labeled, unlabeled]
-  pull_request_review:
-    types: [submitted]
+  # pull_request_review is deliberately not triggered: no review role is
+  # registered in .fullsend/config.yaml, so a review event can only produce
+  # an empty dispatch matrix.
   workflow_run:
     workflows: [fullsend-fork-pr]
     types: [completed]
