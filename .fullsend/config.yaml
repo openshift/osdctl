@@ -18,8 +18,9 @@ agents:
       source: harness/code.yaml
 authorization:
     - provider: owners_file
-create_issues:
-    allow_targets:
-        repos:
-            - openshift/osdctl
-            - fullsend-ai/fullsend
+tracker:
+    github:
+        allowed_targets:
+            repos:
+                - openshift/osdctl
+                - fullsend-ai/fullsend
