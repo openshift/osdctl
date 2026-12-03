@@ -47,9 +47,10 @@ on:
   # pull_request_review is deliberately not triggered: no review role is
   # registered in .fullsend/config.yaml, so a review event can only produce
   # an empty dispatch matrix.
-  workflow_run:
-    workflows: [fullsend-fork-pr]
-    types: [completed]
+  #
+  # The workflow_run trigger and the fullsend-fork-pr.yaml stub are also
+  # omitted: they only serve the review/retro agents for fork PRs, which
+  # are not registered either.
 
 permissions: {}
 
