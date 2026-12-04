@@ -4,86 +4,86 @@ go 1.26.0
 
 require (
 	charm.land/huh/v2 v2.0.3
-	cloud.google.com/go/compute v1.62.0
+	cloud.google.com/go/compute v1.75.0
 	github.com/AlecAivazis/survey/v2 v2.3.7
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/PagerDuty/go-pagerduty v1.8.0
 	github.com/andygrunwald/go-jira v1.17.0
-	github.com/aws/aws-sdk-go-v2 v1.47.3
-	github.com/aws/aws-sdk-go-v2/config v1.33.9
-	github.com/aws/aws-sdk-go-v2/credentials v1.20.9
-	github.com/aws/aws-sdk-go-v2/service/cloudtrail v1.65.5
-	github.com/aws/aws-sdk-go-v2/service/costexplorer v1.74.2
-	github.com/aws/aws-sdk-go-v2/service/ec2 v1.339.0
-	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.41.4
-	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.63.4
-	github.com/aws/aws-sdk-go-v2/service/iam v1.64.4
-	github.com/aws/aws-sdk-go-v2/service/kms v1.48.0
-	github.com/aws/aws-sdk-go-v2/service/organizations v1.62.1
-	github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi v1.41.5
-	github.com/aws/aws-sdk-go-v2/service/route53 v1.70.4
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.3
-	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.43.5
-	github.com/aws/aws-sdk-go-v2/service/sts v1.51.4
-	github.com/aws/smithy-go v1.28.5
+	github.com/aws/aws-sdk-go-v2 v1.49.0
+	github.com/aws/aws-sdk-go-v2/config v1.33.25
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
+	github.com/aws/aws-sdk-go-v2/service/cloudtrail v1.65.15
+	github.com/aws/aws-sdk-go-v2/service/costexplorer v1.76.0
+	github.com/aws/aws-sdk-go-v2/service/ec2 v1.352.0
+	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing v1.42.3
+	github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2 v1.65.3
+	github.com/aws/aws-sdk-go-v2/service/iam v1.69.0
+	github.com/aws/aws-sdk-go-v2/service/kms v1.63.3
+	github.com/aws/aws-sdk-go-v2/service/organizations v1.63.3
+	github.com/aws/aws-sdk-go-v2/service/resourcegroupstaggingapi v1.42.3
+	github.com/aws/aws-sdk-go-v2/service/route53 v1.73.3
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
+	github.com/aws/aws-sdk-go-v2/service/servicequotas v1.43.15
+	github.com/aws/aws-sdk-go-v2/service/sts v1.54.0
+	github.com/aws/smithy-go v1.28.12
 	github.com/brianvoe/gofakeit/v6 v6.28.0
 	github.com/cenkalti/backoff/v4 v4.3.0
 	github.com/coreos/go-semver v0.3.1
 	github.com/deckarep/golang-set v1.8.0
 	github.com/fatih/color v1.19.0
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/go-github/v63 v63.0.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/hashicorp/hcl/v2 v2.25.0
 	github.com/manifoldco/promptui v0.9.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/observatorium/api v0.1.3-0.20260127104902-9709b1e9e333
+	github.com/modelcontextprotocol/go-sdk v1.9.0
+	github.com/observatorium/api 5d961d61941f
 	github.com/olekukonko/tablewriter v0.0.5
 	github.com/onsi/ginkgo v1.16.5
 	github.com/onsi/gomega v1.44.0
-	github.com/openshift-online/ocm-cli v1.0.17
-	github.com/openshift-online/ocm-common v0.0.46
-	github.com/openshift-online/ocm-sdk-go v0.1.513
-	github.com/openshift/api v0.0.0-20250207102212-9e59a77ed2e0
+	github.com/openshift-online/ocm-cli v1.0.18
+	github.com/openshift-online/ocm-common v0.0.51
+	github.com/openshift-online/ocm-sdk-go v0.1.522
+	github.com/openshift/api 1be7c485ef89
 	github.com/openshift/aws-account-operator/api v0.0.0-20250205151445-6455c35fc4ae
-	github.com/openshift/backplane-api v0.0.0-20260205054653-459856398d59
-	github.com/openshift/backplane-cli v1.0.0
-	github.com/openshift/cloud-credential-operator v0.0.0-20250120201329-db5f2531a5b4
+	github.com/openshift/backplane-api v0.0.0-20261126171126-ebb5604261a3
+	github.com/openshift/backplane-cli v1.1.0
+	github.com/openshift/cloud-credential-operator v0.0.0-20261120214042-d2b6ffcb0c9f
 	github.com/openshift/gcp-project-operator v0.0.0-20241024143818-ec4eabd35aba
 	github.com/openshift/hive/apis v0.0.0-20250206153200-5a34ea42e678
 	github.com/openshift/hypershift/api v0.0.0-20250208145556-2753dcc8cfb7
-	github.com/openshift/ocm-container v1.0.1-0.20260310005051-28d4fda21872
+	github.com/openshift/ocm-container v1.0.1
 	github.com/openshift/osd-network-verifier v1.8.0
 	github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c
 	github.com/shopspring/decimal v1.6.0
 	github.com/sirupsen/logrus v1.10.2
 	github.com/spf13/afero v1.15.0
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
+	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
-	github.com/zclconf/go-cty v1.19.0
+	github.com/zclconf/go-cty v1.20.0
 	gitlab.com/gitlab-org/api/client-go v1.46.0
 	go.uber.org/mock v0.6.0
 	go.uber.org/zap v1.28.0
-	golang.org/x/oauth2 v0.37.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/term v0.48.0
-	google.golang.org/api v0.294.0
+	google.golang.org/api v0.317.0
 	google.golang.org/genproto v0.0.0-20260715232425-e75dac1f907d
 	gopkg.in/yaml.v2 v2.4.0
 	gopkg.in/yaml.v3 v3.0.1
-	k8s.io/api v0.34.3
-	k8s.io/apimachinery v0.34.3
-	k8s.io/cli-runtime v0.32.1
-	k8s.io/client-go v0.34.3
-	k8s.io/kubectl v0.32.1
+	k8s.io/api v0.37.3
+	k8s.io/apimachinery v0.37.3
+	k8s.io/cli-runtime v0.37.3
+	k8s.io/client-go v0.37.3
+	k8s.io/kubectl v0.37.3
 	k8s.io/utils v0.0.0-20260707023825-cf1189d6abe3
-	open-cluster-management.io/api v0.15.0
-	sigs.k8s.io/controller-runtime v0.20.1
-	sigs.k8s.io/kustomize/kyaml v0.21.1
+	open-cluster-management.io/api v0.16.2
+	sigs.k8s.io/controller-runtime v0.25.3
+	sigs.k8s.io/kustomize/kyaml v0.21.2
 	sigs.k8s.io/yaml v1.6.0
 )
 
