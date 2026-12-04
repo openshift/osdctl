@@ -700,22 +700,25 @@ func (o *transferOwnerOptions) run() error {
 		}
 	}
 
-	_, _, targetClientSet, err := common.GetKubeConfigAndClient(o.clusterID, elevationReasons...)
-	if err != nil {
-		return fmt.Errorf("failed to retrieve Kubernetes configuration and client for cluster with ID %s: %w", o.clusterID, err)
-	}
-
-	// Rollout the telemeterClient pod for non HCP clusters
+	// For non-HCP clusters, verify the pull secret was updated correctly
+	// For HCP clusters, skip this verification as the pull secret is updated via ManifestWork
+	// and will sync to the guest cluster automatically
 	if !o.hypershift {
+		_, _, targetClientSet, err := common.GetKubeConfigAndClient(o.clusterID, elevationReasons...)
+		if err != nil {
+			return fmt.Errorf("failed to retrieve Kubernetes configuration and client for cluster with ID %s: %w", o.clusterID, err)
+		}
+
+		// Rollout the telemeterClient pod
 		err = rolloutPods(targetClientSet, "openshift-monitoring", "app.kubernetes.io/name=telemeter-client")
 		if err != nil {
 			return fmt.Errorf("failed to roll out Telemeter Client pods in namespace 'openshift-monitoring' with label selector 'app.kubernetes.io/name=telemeter-client': %w", err)
 		}
-	}
 
-	err = verifyClusterPullSecret(targetClientSet, string(pullSecret))
-	if err != nil {
-		return fmt.Errorf("error verifying cluster pull secret: %w", err)
+		err = verifyClusterPullSecret(targetClientSet, string(pullSecret))
+		if err != nil {
+			return fmt.Errorf("error verifying cluster pull secret: %w", err)
+		}
 	}
 
 	ok = validateOldOwner(oldOrganizationId, subscription, oldOwnerAccount)
@@ -819,6 +822,11 @@ func (o *transferOwnerOptions) run() error {
 
 	// Rollout the ocmAgent pods for non HCP clusters
 	if !o.hypershift {
+		_, _, targetClientSet, err := common.GetKubeConfigAndClient(o.clusterID, elevationReasons...)
+		if err != nil {
+			return fmt.Errorf("failed to retrieve Kubernetes configuration and client for cluster with ID %s: %w", o.clusterID, err)
+		}
+
 		err = rolloutPods(targetClientSet, "openshift-ocm-agent-operator", "app=ocm-agent")
 		if err != nil {
 			return fmt.Errorf("failed to roll out OCM Agent pods in namespace 'openshift-ocm-agent-operator' with label selector 'app=ocm-agent': %w", err)
