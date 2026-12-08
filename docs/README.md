@@ -40,6 +40,7 @@
     - `org <org-id> [--all --duration --comment | --alertname --duration --comment]` - Add new silence for alert for org
 - `ci` - Commands for managing CI pipelines and jobs
   - `retrigger-pipeline` - Retrigger a failed SAPM Tekton PipelineRun on appsrep09ue1
+  - `rollout-status` - Show SRE operator rollout status from the OSD Observatorium metrics
 - `cloudtrail` - AWS CloudTrail related utilities
   - `errors` - Prints CloudTrail error events (permission/IAM issues) to console.
   - `permission-denied-events` - Prints cloudtrail permission-denied events to console.
@@ -1259,6 +1260,37 @@ osdctl ci retrigger-pipeline [flags]
   -n, --namespace string     Namespace containing the failed PipelineRun (e.g. certman-operator-pipelines)
       --reason string        Backplane elevation reason (Jira key, PD URL, or ITN key)
   -r, --run string           Name of the failed PipelineRun
+  -S, --skip-version-check   skip checking to see if this is the most recent release
+```
+
+### osdctl ci rollout-status
+
+Show SRE operator rollout status from the sre:operators recording rules.
+
+Answers "did the promotion actually roll out": successful installs per version,
+dominant version share, and failing/missing installations, queried directly
+from the OSD production Observatorium (the data source behind the SRE
+Operators Grafana dashboard).
+
+Counts refer to installs during the last 7 days, NOT current fleet state.
+A low dominant-version percentage usually means a new version is mid-rollout
+(or the install window has few data points), not fleet-wide version skew.
+
+Credentials come from the observatorium tenant vault secret, so a valid vault
+login is required.
+
+```
+osdctl ci rollout-status [flags]
+```
+
+#### Flags
+
+```
+      --channel string       Metrics channel label to match (default "production")
+  -h, --help                 help for rollout-status
+      --json                 Output raw JSON
+      --operator strings     Operator name(s), comma-separated (default: all)
+      --sha string           Commit SHA (7-40 lowercase hex chars) of a promoted build; reports its install count per operator
   -S, --skip-version-check   skip checking to see if this is the most recent release
 ```
 

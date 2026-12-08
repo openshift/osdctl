@@ -10,5 +10,6 @@ func NewCmdCI() *cobra.Command {
 		DisableAutoGenTag: true,
 	}
 	ciCmd.AddCommand(newCmdRetriggerPipeline())
+	ciCmd.AddCommand(newCmdRolloutStatus())
 	return ciCmd
 }

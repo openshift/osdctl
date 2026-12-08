@@ -18,4 +18,5 @@ Commands for managing CI pipelines and jobs
 
 * [osdctl](osdctl.md)	 - OSD CLI
 * [osdctl ci retrigger-pipeline](osdctl_ci_retrigger-pipeline.md)	 - Retrigger a failed SAPM Tekton PipelineRun on appsrep09ue1
+* [osdctl ci rollout-status](osdctl_ci_rollout-status.md)	 - Show SRE operator rollout status from the OSD Observatorium metrics
 
