@@ -429,7 +429,6 @@ func TestUpdateManifestWorkRetriesOnConflict(t *testing.T) {
 
 	secretNamePrefix := "mycluster-pull"
 	oldSecretName := secretNamePrefix + "-abc123"
-	newSecretName := secretNamePrefix + "-def456"
 
 	originalCMRaw := func() []byte {
 		mw := buildTestManifestWork(t, oldSecretName, oldPullSecret, oldSecretName)
@@ -452,7 +451,7 @@ func TestUpdateManifestWorkRetriesOnConflict(t *testing.T) {
 
 		freshMW := buildTestManifestWork(t, oldSecretName, oldPullSecret, oldSecretName)
 
-		if err := updateManifestWorkPayloads(freshMW, secretNamePrefix, newSecretName, newPullSecret); err != nil {
+		if err := updateManifestWorkPayloads(freshMW, secretNamePrefix, newPullSecret); err != nil {
 			return err
 		}
 
@@ -467,7 +466,9 @@ func TestUpdateManifestWorkRetriesOnConflict(t *testing.T) {
 
 		var updatedSecret corev1.Secret
 		assert.NoError(t, json.Unmarshal(freshMW.Spec.Workload.Manifests[1].Raw, &updatedSecret))
-		assert.Equal(t, newSecretName, updatedSecret.Name)
+		assert.Equal(t, oldSecretName, updatedSecret.Name,
+			"secret must be updated in place: renaming it changes HostedCluster.spec.pullSecret.name "+
+				"and triggers a NodePool rollout")
 		var mergedAuths map[string]interface{}
 		assert.NoError(t, json.Unmarshal(updatedSecret.Data[".dockerconfigjson"], &mergedAuths))
 		auths := mergedAuths["auths"].(map[string]interface{})
@@ -476,7 +477,8 @@ func TestUpdateManifestWorkRetriesOnConflict(t *testing.T) {
 
 		var updatedHC hypershiftv1beta1.HostedCluster
 		assert.NoError(t, json.Unmarshal(freshMW.Spec.Workload.Manifests[2].Raw, &updatedHC))
-		assert.Equal(t, newSecretName, updatedHC.Spec.PullSecret.Name)
+		assert.Equal(t, oldSecretName, updatedHC.Spec.PullSecret.Name,
+			"HostedCluster pull secret reference must be left unchanged")
 
 		return nil
 	})
@@ -492,7 +494,6 @@ func TestUpdateManifestWorkPreservesUnrelatedManifests(t *testing.T) {
 
 	secretNamePrefix := "mycluster-pull"
 	oldSecretName := secretNamePrefix + "-aaa111"
-	newSecretName := secretNamePrefix + "-bbb222"
 
 	mw := buildTestManifestWork(t, oldSecretName, oldPullSecret, oldSecretName)
 
@@ -502,15 +503,15 @@ func TestUpdateManifestWorkPreservesUnrelatedManifests(t *testing.T) {
 		copy(originalRaws[i], m.Raw)
 	}
 
-	err := updateManifestWorkPayloads(mw, secretNamePrefix, newSecretName, newPullSecret)
+	err := updateManifestWorkPayloads(mw, secretNamePrefix, newPullSecret)
 	assert.NoError(t, err)
 
 	assert.Equal(t, originalRaws[0], mw.Spec.Workload.Manifests[0].Raw,
 		"ConfigMap manifest bytes should be untouched")
 	assert.NotEqual(t, originalRaws[1], mw.Spec.Workload.Manifests[1].Raw,
 		"Secret manifest should be modified")
-	assert.NotEqual(t, originalRaws[2], mw.Spec.Workload.Manifests[2].Raw,
-		"HostedCluster manifest should be modified")
+	assert.Equal(t, originalRaws[2], mw.Spec.Workload.Manifests[2].Raw,
+		"HostedCluster manifest bytes should be untouched")
 	assert.Equal(t, len(originalRaws), len(mw.Spec.Workload.Manifests),
 		"manifest count should not change")
 }
@@ -521,7 +522,6 @@ func TestUpdateManifestWorkIndexShiftSafety(t *testing.T) {
 
 	secretNamePrefix := "mycluster-pull"
 	oldSecretName := secretNamePrefix + "-aaa111"
-	newSecretName := secretNamePrefix + "-bbb222"
 
 	var updateCalls atomic.Int32
 
@@ -548,7 +548,7 @@ func TestUpdateManifestWorkIndexShiftSafety(t *testing.T) {
 			mw.Spec.Workload.Manifests = shifted
 		}
 
-		if err := updateManifestWorkPayloads(mw, secretNamePrefix, newSecretName, newPullSecret); err != nil {
+		if err := updateManifestWorkPayloads(mw, secretNamePrefix, newPullSecret); err != nil {
 			return err
 		}
 
@@ -571,12 +571,16 @@ func TestUpdateManifestWorkIndexShiftSafety(t *testing.T) {
 			case "Secret":
 				var s corev1.Secret
 				assert.NoError(t, json.Unmarshal(manifest.Raw, &s))
-				assert.Equal(t, newSecretName, s.Name, "Secret should have new name despite index shift")
+				assert.Equal(t, oldSecretName, s.Name, "Secret name should be preserved despite index shift")
+				var merged map[string]interface{}
+				assert.NoError(t, json.Unmarshal(s.Data[".dockerconfigjson"], &merged))
+				assert.Contains(t, merged["auths"], "new.example.com",
+					"Secret content should be updated despite index shift")
 			case "HostedCluster":
 				var hc hypershiftv1beta1.HostedCluster
 				assert.NoError(t, json.Unmarshal(manifest.Raw, &hc))
-				assert.Equal(t, newSecretName, hc.Spec.PullSecret.Name,
-					"HostedCluster should reference new secret despite index shift")
+				assert.Equal(t, oldSecretName, hc.Spec.PullSecret.Name,
+					"HostedCluster should still reference the original secret")
 			}
 		}
 
@@ -585,4 +589,82 @@ func TestUpdateManifestWorkIndexShiftSafety(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, int32(2), updateCalls.Load())
+}
+
+// TestUpdateManifestWorkPayloadsDoesNotTouchHostedCluster guards against regressing to the
+// unmarshal/marshal round-trip of the HostedCluster manifest. The vendored hypershift API types
+// are not round-trip safe: fields they do not know about are silently dropped, and fields without
+// `omitempty` (such as spec.configuration.image.imageStreamImportMode) are re-emitted as empty
+// values that the management cluster's server-side apply rejects with
+// "field not declared in schema". See OCPBUGS-134623.
+func TestUpdateManifestWorkPayloadsDoesNotTouchHostedCluster(t *testing.T) {
+	secretNamePrefix := "mycluster-pull"
+	secretName := secretNamePrefix + "-aaa111"
+	oldPullSecret := []byte(`{"auths":{"registry.example.com":{"auth":"token","email":"e@e.com"}}}`)
+	newPullSecret := []byte(`{"auths":{"new.example.com":{"auth":"new-token","email":"n@n.com"}}}`)
+
+	secret := &corev1.Secret{
+		TypeMeta:   metav1.TypeMeta{Kind: "Secret", APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: "clusters"},
+		Data:       map[string][]byte{".dockerconfigjson": oldPullSecret},
+	}
+	secretJSON, err := json.Marshal(secret)
+	require.NoError(t, err)
+
+	// Raw HostedCluster bytes as they appear on the cluster: spec.configuration.image is set
+	// without imageStreamImportMode, and an unknownFutureField stands in for any HostedCluster
+	// field newer than the vendored hypershift API.
+	hcRaw := []byte(`{"kind":"HostedCluster","apiVersion":"hypershift.openshift.io/v1beta1",` +
+		`"metadata":{"name":"test-cluster","namespace":"clusters"},` +
+		`"spec":{"pullSecret":{"name":"` + secretName + `"},` +
+		`"configuration":{"image":{"additionalTrustedCA":{"name":"ca-bundle"}}},` +
+		`"unknownFutureField":"must-be-preserved"}}`)
+
+	originalHCRaw := make([]byte, len(hcRaw))
+	copy(originalHCRaw, hcRaw)
+
+	mw := &workv1.ManifestWork{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-cluster-id", Namespace: "test-mgmt"},
+		Spec: workv1.ManifestWorkSpec{
+			Workload: workv1.ManifestsTemplate{
+				Manifests: []workv1.Manifest{
+					{RawExtension: runtime.RawExtension{Raw: secretJSON}},
+					{RawExtension: runtime.RawExtension{Raw: hcRaw}},
+				},
+			},
+		},
+	}
+
+	require.NoError(t, updateManifestWorkPayloads(mw, secretNamePrefix, newPullSecret))
+
+	gotHC := mw.Spec.Workload.Manifests[1].Raw
+	assert.Equal(t, string(originalHCRaw), string(gotHC),
+		"HostedCluster manifest must be passed through byte-for-byte")
+	assert.NotContains(t, string(gotHC), "imageStreamImportMode",
+		"round-tripping the HostedCluster would inject imageStreamImportMode, which server-side apply rejects")
+	assert.Contains(t, string(gotHC), "must-be-preserved",
+		"round-tripping the HostedCluster would drop fields unknown to the vendored hypershift API")
+
+	// The secret itself is still updated in place.
+	var updatedSecret corev1.Secret
+	require.NoError(t, json.Unmarshal(mw.Spec.Workload.Manifests[0].Raw, &updatedSecret))
+	assert.Equal(t, secretName, updatedSecret.Name)
+	var merged map[string]interface{}
+	require.NoError(t, json.Unmarshal(updatedSecret.Data[".dockerconfigjson"], &merged))
+	assert.Contains(t, merged["auths"], "registry.example.com")
+	assert.Contains(t, merged["auths"], "new.example.com")
+}
+
+// TestUpdateManifestWorkPayloadsErrorsWhenNoSecretMatches ensures a missing pull secret is a hard
+// failure rather than a silent no-op that reports a successful ownership transfer.
+func TestUpdateManifestWorkPayloadsErrorsWhenNoSecretMatches(t *testing.T) {
+	mw := buildTestManifestWork(t,
+		"someothercluster-pull-aaa111",
+		[]byte(`{"auths":{}}`),
+		"someothercluster-pull-aaa111",
+	)
+
+	err := updateManifestWorkPayloads(mw, "mycluster-pull", []byte(`{"auths":{}}`))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no Secret matching prefix")
 }
