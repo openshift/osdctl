@@ -5397,6 +5397,9 @@ osdctl servicelog list --cluster-id <cluster-identifier> [flags] [options]
 
 Post a service log to a cluster or list of clusters
 
+  The 'summary' field is limited to 255 characters after template substitution and overrides.
+  Use 'description' for the full message; typical service log descriptions aren't expected to hit a length limit.
+
   Docs: https://docs.openshift.com/rosa/logging/sd-accessing-the-service-logs.html
 
 ```
