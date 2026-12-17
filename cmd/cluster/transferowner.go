@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand"
 	"os"
 	"strings"
 	"time"
@@ -14,7 +13,6 @@ import (
 	cmv1 "github.com/openshift-online/ocm-sdk-go/clustersmgmt/v1"
 	hiveapiv1 "github.com/openshift/hive/apis/hive/v1"
 	hiveinternalv1alpha1 "github.com/openshift/hive/apis/hiveinternal/v1alpha1"
-	hypershiftv1beta1 "github.com/openshift/hypershift/api/hypershift/v1beta1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -33,6 +31,7 @@ import (
 	cmdutil "k8s.io/kubectl/pkg/cmd/util"
 
 	"github.com/openshift/osdctl/internal/utils/globalflags"
+	"github.com/openshift/osdctl/pkg/controller"
 	"github.com/openshift/osdctl/pkg/servicelog"
 	"github.com/openshift/osdctl/pkg/utils"
 )
@@ -328,15 +327,6 @@ func updateManifestWork(conn *sdk.Connection, kubeCli client.Client, clusterID, 
 
 	secretNamePrefix := hostedCluster.DomainPrefix() + "-pull"
 
-	randomSuffix := func(chars string, length int) string {
-		result := make([]byte, length)
-		for i := range result {
-			result[i] = chars[rand.Intn(len(chars))]
-		}
-		return string(result)
-	}
-	newSecretName := secretNamePrefix + "-" + randomSuffix("0123456789abcdef", 6)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
@@ -346,7 +336,7 @@ func updateManifestWork(conn *sdk.Connection, kubeCli client.Client, clusterID, 
 			return fmt.Errorf("failed to get the target manifestwork for given cluster %v: %w", clusterID, err)
 		}
 
-		if err := updateManifestWorkPayloads(manifestWork, secretNamePrefix, newSecretName, pullsecret); err != nil {
+		if err := updateManifestWorkPayloads(manifestWork, secretNamePrefix, pullsecret); err != nil {
 			return err
 		}
 
@@ -366,56 +356,11 @@ func updateManifestWork(conn *sdk.Connection, kubeCli client.Client, clusterID, 
 	return nil
 }
 
-func updateManifestWorkPayloads(mw *workv1.ManifestWork, secretNamePrefix, newSecretName string, pullsecret []byte) error {
-	for i, manifest := range mw.Spec.Workload.Manifests {
-		if manifest.Raw == nil {
-			continue
-		}
-
-		var meta struct {
-			Kind string `json:"kind"`
-		}
-		if err := json.Unmarshal(manifest.Raw, &meta); err != nil {
-			return err
-		}
-
-		switch meta.Kind {
-		case "Secret":
-			secret := &corev1.Secret{}
-			if err := json.Unmarshal(manifest.Raw, secret); err != nil {
-				return err
-			}
-			if strings.Contains(secret.Name, secretNamePrefix) {
-				if secret.Data == nil {
-					secret.Data = map[string][]byte{}
-				}
-				oldPullSecret := secret.Data[".dockerconfigjson"]
-				newPullSecret, err := buildNewSecret(oldPullSecret, pullsecret)
-				if err != nil {
-					return fmt.Errorf("cannot build the new pull secret: %w", err)
-				}
-				secret.Name = newSecretName
-				secret.Data[".dockerconfigjson"] = newPullSecret
-				secretJson, err := json.Marshal(secret)
-				if err != nil {
-					return err
-				}
-				mw.Spec.Workload.Manifests[i].Raw = secretJson
-			}
-		case "HostedCluster":
-			hc := &hypershiftv1beta1.HostedCluster{}
-			if err := json.Unmarshal(manifest.Raw, hc); err != nil {
-				return err
-			}
-			hc.Spec.PullSecret.Name = newSecretName
-			hcJson, err := json.Marshal(hc)
-			if err != nil {
-				return err
-			}
-			mw.Spec.Workload.Manifests[i].Raw = hcJson
-		}
-	}
-	return nil
+// updateManifestWorkPayloads updates the HCP pull secret in place. See
+// controller.UpdateManifestWorkPayloads for why the secret name and HostedCluster
+// manifest must not change.
+func updateManifestWorkPayloads(mw *workv1.ManifestWork, secretNamePrefix string, pullsecret []byte) error {
+	return controller.UpdateManifestWorkPayloads(mw, secretNamePrefix, pullsecret)
 }
 
 // buildNewSecret will build the pull secret with updating the old pullsecret from the give new pullsecret

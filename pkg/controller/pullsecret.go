@@ -10,7 +10,6 @@ import (
 	"sort"
 	"time"
 
-	"math/rand"
 	"strings"
 
 	"github.com/fatih/color"
@@ -19,7 +18,6 @@ import (
 	amv1 "github.com/openshift-online/ocm-sdk-go/accountsmgmt/v1"
 	hiveapiv1 "github.com/openshift/hive/apis/hive/v1"
 	hiveinternalv1alpha1 "github.com/openshift/hive/apis/hiveinternal/v1alpha1"
-	hypershiftv1beta1 "github.com/openshift/hypershift/api/hypershift/v1beta1"
 	"github.com/sirupsen/logrus"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -969,7 +967,6 @@ func UpdateHCPPullSecretViaManifestWork(ctx context.Context, ocm *sdk.Connection
 	}
 
 	secretNamePrefix := hostedCluster.DomainPrefix() + "-pull"
-	newSecretName := secretNamePrefix + "-" + randomHexSuffix(6)
 
 	timeoutCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -980,7 +977,7 @@ func UpdateHCPPullSecretViaManifestWork(ctx context.Context, ocm *sdk.Connection
 			return fmt.Errorf("failed to get ManifestWork %s/%s: %w", mgmtClusterName, clusterID, err)
 		}
 
-		if err := updateManifestWorkPayloads(manifestWork, secretNamePrefix, newSecretName, pullsecret); err != nil {
+		if err := UpdateManifestWorkPayloads(manifestWork, secretNamePrefix, pullsecret); err != nil {
 			return err
 		}
 
@@ -1024,9 +1021,20 @@ func UpdateHCPPullSecretViaManifestWork(ctx context.Context, ocm *sdk.Connection
 	}
 }
 
-func updateManifestWorkPayloads(mw *workv1.ManifestWork, secretNamePrefix, newSecretName string, pullsecret []byte) error {
+// UpdateManifestWorkPayloads updates the pull secret in place within the ManifestWork payload.
+//
+// The secret name is deliberately preserved and the HostedCluster manifest is left untouched:
+//   - Renaming the secret would change HostedCluster.spec.pullSecret.name, which HyperShift folds
+//     into the ignition config hash. That triggers a NodePool rollout and replaces every worker
+//     node — unnecessary disruption for what is only a credential rotation. With the name
+//     unchanged, the new content is propagated to nodes by the on-node daemonset without a reboot.
+//   - Unmarshalling the HostedCluster into the vendored hypershift API types and marshalling it
+//     back is not round-trip safe. Fields absent from the vendored types are silently dropped, and
+//     fields lacking `omitempty` (e.g. spec.configuration.image.imageStreamImportMode) are emitted
+//     as empty values that the management cluster's server-side apply rejects with
+//     "field not declared in schema". See OCPBUGS-134623.
+func UpdateManifestWorkPayloads(mw *workv1.ManifestWork, secretNamePrefix string, pullsecret []byte) error {
 	secretUpdated := false
-	hcIndex := -1
 
 	for i, manifest := range mw.Spec.Workload.Manifests {
 		if manifest.Raw == nil {
@@ -1040,55 +1048,45 @@ func updateManifestWorkPayloads(mw *workv1.ManifestWork, secretNamePrefix, newSe
 			return err
 		}
 
-		switch meta.Kind {
-		case "Secret":
-			secret := &corev1.Secret{}
-			if err := json.Unmarshal(manifest.Raw, secret); err != nil {
-				return err
-			}
-			if strings.HasPrefix(secret.Name, secretNamePrefix) {
-				if secret.Data == nil {
-					secret.Data = map[string][]byte{}
-				}
-				oldPullSecret, hasKey := secret.Data[".dockerconfigjson"]
-				var newPullSecret []byte
-				if !hasKey || len(oldPullSecret) == 0 {
-					newPullSecret = pullsecret
-				} else {
-					var mergeErr error
-					newPullSecret, mergeErr = MergePullSecretAuths(oldPullSecret, pullsecret)
-					if mergeErr != nil {
-						return fmt.Errorf("cannot merge pull secret auths: %w", mergeErr)
-					}
-				}
-				secret.Name = newSecretName
-				secret.Data[".dockerconfigjson"] = newPullSecret
-				secretJSON, err := json.Marshal(secret)
-				if err != nil {
-					return err
-				}
-				mw.Spec.Workload.Manifests[i].Raw = secretJSON
-				secretUpdated = true
-			}
-		case "HostedCluster":
-			hcIndex = i
+		// Only the Secret manifest is rewritten. Every other manifest, in particular the
+		// HostedCluster, is passed through byte-for-byte.
+		if meta.Kind != "Secret" {
+			continue
 		}
+
+		secret := &corev1.Secret{}
+		if err := json.Unmarshal(manifest.Raw, secret); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(secret.Name, secretNamePrefix) {
+			continue
+		}
+
+		if secret.Data == nil {
+			secret.Data = map[string][]byte{}
+		}
+		oldPullSecret, hasKey := secret.Data[".dockerconfigjson"]
+		var newPullSecret []byte
+		if !hasKey || len(oldPullSecret) == 0 {
+			newPullSecret = pullsecret
+		} else {
+			var mergeErr error
+			newPullSecret, mergeErr = MergePullSecretAuths(oldPullSecret, pullsecret)
+			if mergeErr != nil {
+				return fmt.Errorf("cannot merge pull secret auths: %w", mergeErr)
+			}
+		}
+		secret.Data[".dockerconfigjson"] = newPullSecret
+		secretJSON, err := json.Marshal(secret)
+		if err != nil {
+			return err
+		}
+		mw.Spec.Workload.Manifests[i].Raw = secretJSON
+		secretUpdated = true
 	}
 
 	if !secretUpdated {
 		return fmt.Errorf("no Secret matching prefix %q found in ManifestWork", secretNamePrefix)
-	}
-	if hcIndex >= 0 {
-		hc := &hypershiftv1beta1.HostedCluster{}
-		if err := json.Unmarshal(mw.Spec.Workload.Manifests[hcIndex].Raw, hc); err != nil {
-			return err
-		}
-		hc.Spec.PullSecret.Name = newSecretName
-		hcJSON, err := json.Marshal(hc)
-		if err != nil {
-			return err
-		}
-		mw.Spec.Workload.Manifests[hcIndex].Raw = hcJSON
 	}
 
 	return nil
@@ -1112,13 +1110,4 @@ func RestartPodsBySelector(ctx context.Context, clientset *kubernetes.Clientset,
 
 	fmt.Fprintf(out, "Pods in namespace %s with selector '%s' have been deleted.\n", namespace, selector)
 	return nil
-}
-
-func randomHexSuffix(length int) string {
-	const chars = "0123456789abcdef"
-	result := make([]byte, length)
-	for i := range result {
-		result[i] = chars[rand.Intn(len(chars))] //nolint:gosec // resource name suffix, not security-sensitive
-	}
-	return string(result)
 }

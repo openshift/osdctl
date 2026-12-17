@@ -497,7 +497,7 @@ func TestExtractPullSecretAuth_InvalidJSON(t *testing.T) {
 
 // --- updateManifestWorkPayloads ---
 
-func TestUpdateManifestWorkPayloads_UpdatesSecretAndHC(t *testing.T) {
+func TestUpdateManifestWorkPayloads_UpdatesSecretInPlaceAndLeavesHC(t *testing.T) {
 	secret := &corev1.Secret{}
 	secret.APIVersion = "v1"
 	secret.Kind = "Secret"
@@ -539,7 +539,7 @@ func TestUpdateManifestWorkPayloads_UpdatesSecretAndHC(t *testing.T) {
 		"registry.redhat.io": {"auth": "tok2", "email": "new@e"},
 	})
 
-	err = updateManifestWorkPayloads(mw, "test-ps-secret", "test-ps-secret-xyz", newPS)
+	err = UpdateManifestWorkPayloads(mw, "test-ps-secret", newPS)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -549,8 +549,9 @@ func TestUpdateManifestWorkPayloads_UpdatesSecretAndHC(t *testing.T) {
 	if err := json.Unmarshal(mw.Spec.Workload.Manifests[0].Raw, &updatedSecret); err != nil {
 		t.Fatalf("failed to parse updated secret: %v", err)
 	}
-	if updatedSecret.Name != "test-ps-secret-xyz" {
-		t.Errorf("secret name not updated: got %s", updatedSecret.Name)
+	if updatedSecret.Name != "test-ps-secret-abc" {
+		t.Errorf("secret must be updated in place, name should stay test-ps-secret-abc, got %s",
+			updatedSecret.Name)
 	}
 	var parsed struct {
 		Auths map[string]struct {
@@ -567,13 +568,12 @@ func TestUpdateManifestWorkPayloads_UpdatesSecretAndHC(t *testing.T) {
 		t.Error("new registry not added to secret")
 	}
 
-	// Verify the HostedCluster pullSecret ref was updated
-	var updatedHC hypershiftv1beta1.HostedCluster
-	if err := json.Unmarshal(mw.Spec.Workload.Manifests[1].Raw, &updatedHC); err != nil {
-		t.Fatalf("failed to parse updated HC: %v", err)
-	}
-	if updatedHC.Spec.PullSecret.Name != "test-ps-secret-xyz" {
-		t.Errorf("HC pullSecret name not updated: got %s", updatedHC.Spec.PullSecret.Name)
+	// The HostedCluster manifest must be passed through byte-for-byte: renaming the secret would
+	// change the ignition config hash and roll every worker node, and re-marshalling the manifest
+	// corrupts it (see OCPBUGS-134623).
+	if !bytes.Equal(hcJSON, mw.Spec.Workload.Manifests[1].Raw) {
+		t.Errorf("HostedCluster manifest was modified:\n  before: %s\n  after:  %s",
+			hcJSON, mw.Spec.Workload.Manifests[1].Raw)
 	}
 }
 
@@ -599,7 +599,7 @@ func TestUpdateManifestWorkPayloads_SkipsNonMatchingSecret(t *testing.T) {
 		},
 	}
 
-	err = updateManifestWorkPayloads(mw, "test-ps-secret", "test-ps-secret-new", []byte(`{"auths":{}}`))
+	err = UpdateManifestWorkPayloads(mw, "test-ps-secret", []byte(`{"auths":{}}`))
 	if err == nil {
 		t.Fatal("expected error when no Secret matches prefix")
 	}
@@ -642,7 +642,7 @@ func TestUpdateManifestWorkPayloads_SecretWithoutHC(t *testing.T) {
 		"quay.io": {"auth": "newtok", "email": "new@e"},
 	})
 
-	err = updateManifestWorkPayloads(mw, "test-ps-secret", "test-ps-secret-xyz", newPS)
+	err = UpdateManifestWorkPayloads(mw, "test-ps-secret", newPS)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -651,8 +651,82 @@ func TestUpdateManifestWorkPayloads_SecretWithoutHC(t *testing.T) {
 	if err := json.Unmarshal(mw.Spec.Workload.Manifests[0].Raw, &updated); err != nil {
 		t.Fatalf("failed to parse: %v", err)
 	}
-	if updated.Name != "test-ps-secret-xyz" {
-		t.Errorf("secret name not updated: got %s", updated.Name)
+	if updated.Name != "test-ps-secret-abc" {
+		t.Errorf("secret name should be preserved, got %s", updated.Name)
+	}
+	var parsedPS struct {
+		Auths map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	if err := json.Unmarshal(updated.Data[".dockerconfigjson"], &parsedPS); err != nil {
+		t.Fatalf("failed to parse updated secret data: %v", err)
+	}
+	if parsedPS.Auths["quay.io"].Auth != "newtok" {
+		t.Error("secret content not updated")
+	}
+}
+
+// TestUpdateManifestWorkPayloads_HostedClusterPassthrough guards against regressing to the
+// unmarshal/marshal round-trip of the HostedCluster manifest. The vendored hypershift API types
+// are not round-trip safe: fields they do not know about are silently dropped, and fields without
+// `omitempty` (such as spec.configuration.image.imageStreamImportMode) are re-emitted as empty
+// values that the management cluster's server-side apply rejects with
+// "field not declared in schema". See OCPBUGS-134623.
+func TestUpdateManifestWorkPayloads_HostedClusterPassthrough(t *testing.T) {
+	secret := &corev1.Secret{}
+	secret.APIVersion = "v1"
+	secret.Kind = "Secret"
+	secret.Name = "test-ps-secret-abc"
+	secret.Data = map[string][]byte{
+		".dockerconfigjson": makePullSecretJSON(map[string]map[string]string{
+			"quay.io": {"auth": "oldtok", "email": "old@e"},
+		}),
+	}
+	secretJSON, err := json.Marshal(secret)
+	if err != nil {
+		t.Fatalf("failed to marshal secret: %v", err)
+	}
+
+	// Raw HostedCluster bytes as they appear on the cluster: spec.configuration.image is set
+	// without imageStreamImportMode, and unknownFutureField stands in for any HostedCluster field
+	// newer than the vendored hypershift API.
+	hcRaw := []byte(`{"kind":"HostedCluster","apiVersion":"hypershift.openshift.io/v1beta1",` +
+		`"metadata":{"name":"test-cluster","namespace":"clusters"},` +
+		`"spec":{"pullSecret":{"name":"test-ps-secret-abc"},` +
+		`"configuration":{"image":{"additionalTrustedCA":{"name":"ca-bundle"}}},` +
+		`"unknownFutureField":"must-be-preserved"}}`)
+	originalHCRaw := append([]byte(nil), hcRaw...)
+
+	mw := &workv1.ManifestWork{
+		Spec: workv1.ManifestWorkSpec{
+			Workload: workv1.ManifestsTemplate{
+				Manifests: []workv1.Manifest{
+					{RawExtension: runtime.RawExtension{Raw: secretJSON}},
+					{RawExtension: runtime.RawExtension{Raw: hcRaw}},
+				},
+			},
+		},
+	}
+
+	newPS := makePullSecretJSON(map[string]map[string]string{
+		"registry.redhat.io": {"auth": "tok2", "email": "new@e"},
+	})
+	if err := UpdateManifestWorkPayloads(mw, "test-ps-secret", newPS); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	got := mw.Spec.Workload.Manifests[1].Raw
+	if !bytes.Equal(originalHCRaw, got) {
+		t.Errorf("HostedCluster manifest must be passed through byte-for-byte:\n  before: %s\n  after:  %s",
+			originalHCRaw, got)
+	}
+	if bytes.Contains(got, []byte("imageStreamImportMode")) {
+		t.Error("round-tripping the HostedCluster injected imageStreamImportMode, " +
+			"which server-side apply rejects")
+	}
+	if !bytes.Contains(got, []byte("must-be-preserved")) {
+		t.Error("round-tripping the HostedCluster dropped a field unknown to the vendored hypershift API")
 	}
 }
 
