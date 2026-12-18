@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 
 	sdk "github.com/openshift-online/ocm-sdk-go"
 	bplogin "github.com/openshift/backplane-cli/cmd/ocm-backplane/login"
@@ -148,8 +149,23 @@ func New(clusterID string, options client.Options) (client.Client, error) {
 	return client.New(cfg, options)
 }
 
-// NewRestConfig returns a *rest.Config for the given cluster ID using backplane configuration
+// backplaneLoginMu serializes backplane login. The backplane-cli login path is
+// not safe for concurrent use: it both writes a global viper instance
+// (viper.SetDefault -> "concurrent map writes") and mutates a memoized global
+// backplane API client. Concurrent logins therefore crash and can even return a
+// client bound to the wrong cluster. Callers that build rest configs for many
+// clusters in parallel (e.g. fleet scans) must go through this guard. It only
+// serializes the (cheap, mostly local) login/config step; the subsequent
+// per-cluster Kubernetes API calls are made on independent clients and stay
+// concurrent.
+var backplaneLoginMu sync.Mutex
+
+// NewRestConfig returns a *rest.Config for the given cluster ID using backplane
+// configuration. Safe for concurrent use (see backplaneLoginMu).
 func NewRestConfig(clusterID string) (*rest.Config, error) {
+	backplaneLoginMu.Lock()
+	defer backplaneLoginMu.Unlock()
+
 	bp, err := bpconfig.GetBackplaneConfiguration()
 	if err != nil {
 		return nil, fmt.Errorf("failed to load backplane-cli config: %v", err)
