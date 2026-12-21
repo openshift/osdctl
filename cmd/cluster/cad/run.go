@@ -37,6 +37,12 @@ var validInvestigations = []string{
 	"restart-controlplane",
 	"describe-nodes",
 	"upgrade-cp-timeout",
+	"co-down-hcp",
+	"cp-nodes-resize",
+	"cebb",
+	"expired-certs",
+	"pdb-blocking-drain",
+	"infra-nodes-resize",
 }
 
 var validEnvironments = []string{
@@ -71,7 +77,8 @@ Prerequisites:
 Available Investigations:
   chgm, cmbb, can-not-retrieve-updates, ai, cpd, etcd-quota-low,
   insightsoperatordown, machine-health-check, must-gather, upgrade-config,
-  restart-controlplane, describe-nodes, upgrade-cp-timeout
+  restart-controlplane, describe-nodes, upgrade-cp-timeout, co-down-hcp,
+  cp-nodes-resize, cebb, expired-certs, pdb-blocking-drain, infra-nodes-resize
 
 Note:
   After the investigation completes (may take several minutes), view results using:
