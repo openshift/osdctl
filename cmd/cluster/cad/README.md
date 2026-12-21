@@ -38,6 +38,14 @@ osdctl cluster cad run \
 - `must-gather` - Must-Gather Collection
 - `upgrade-config` - Upgrade Configuration Check
 - `restart-controlplane` - Restart Control Plane
+- `describe-nodes` - Describe Nodes
+- `upgrade-cp-timeout` - Control Plane Upgrade Timeout
+- `co-down-hcp` - Cluster Operator Down (HCP)
+- `cp-nodes-resize` - Control Plane Nodes Need Resizing
+- `cebb` - Console Error Budget Burn
+- `expired-certs` - Expired Certificates
+- `pdb-blocking-drain` - PDB Blocking Node Drain
+- `infra-nodes-resize` - Infra Nodes Need Resizing
 
 ### Example
 
