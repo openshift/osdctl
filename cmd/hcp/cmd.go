@@ -7,6 +7,7 @@ import (
 	"github.com/openshift/osdctl/cmd/hcp/mustgather"
 	"github.com/openshift/osdctl/cmd/hcp/status"
 	"github.com/openshift/osdctl/cmd/hcp/transitiontoeus"
+	"github.com/openshift/osdctl/cmd/hcp/upgradestatus"
 	"github.com/spf13/cobra"
 )
 
@@ -22,6 +23,7 @@ func NewCmdHCP() *cobra.Command {
 	hcp.AddCommand(forceupgrade.NewCmdForceUpgrade())
 	hcp.AddCommand(status.NewCmdStatus())
 	hcp.AddCommand(transitiontoeus.NewCmdTransitionToEUS())
+	hcp.AddCommand(upgradestatus.NewCmdUpgradeStatus())
 
 	return hcp
 }

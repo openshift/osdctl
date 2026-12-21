@@ -65,7 +65,7 @@ func (o *statusOptions) run() error {
 		return fmt.Errorf("no live resources found for cluster %s", cluster.ID())
 	}
 
-	status, err := parseLiveResources(resources, cluster.ID())
+	status, err := ParseLiveResources(resources, cluster.ID())
 	if err != nil {
 		return fmt.Errorf("failed to parse live resources: %w", err)
 	}

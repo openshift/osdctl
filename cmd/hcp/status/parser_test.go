@@ -641,7 +641,7 @@ func TestParseLiveResources(t *testing.T) {
 		}`,
 	}
 
-	status, err := parseLiveResources(resources, "testid")
+	status, err := ParseLiveResources(resources, "testid")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
