@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"github.com/openshift/osdctl/cmd/cluster/access"
+	"github.com/openshift/osdctl/cmd/cluster/bootimagedrift"
 	"github.com/openshift/osdctl/cmd/cluster/cad"
 	"github.com/openshift/osdctl/cmd/cluster/reports"
 	"github.com/openshift/osdctl/cmd/cluster/resize"
@@ -54,5 +55,6 @@ func NewCmdCluster(streams genericclioptions.IOStreams, client *k8s.LazyClient, 
 	clusterCmd.AddCommand(newCmdSnapshot())
 	clusterCmd.AddCommand(newCmdDiff())
 	clusterCmd.AddCommand(newCmdIMDSv2())
+	clusterCmd.AddCommand(bootimagedrift.NewCmdBootImageDrift())
 	return clusterCmd
 }
