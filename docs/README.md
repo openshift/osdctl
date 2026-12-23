@@ -118,6 +118,9 @@
         - `cluster-resources --cluster-id <cluster-id> --target-mc <management-cluster> --reason <reason> [--source-mc <management-cluster>]` - Move the namespace, HostedCluster, and NodePool ManifestWorks
         - `velero-resources --cluster-id <cluster-id> --target-mc <management-cluster> --reason <reason> [--source-mc <management-cluster>]` - Move the Velero resource ManifestWorks
     - `migrate-storage --cluster-id <cluster-id> --target-mc <management-cluster> --reason <reason>` - Migrate HCP snapshot storage to a replacement management cluster
+    - `ocm-cancel --cluster-id <cluster-id>` - Cancel the HCP ClusterRestore in OCM, rolling back changes and leaving maintenance
+    - `ocm-complete --cluster-id <cluster-id>` - Complete the HCP ClusterRestore in OCM once the restore runbook has finished
+    - `ocm-prepare --cluster-id <cluster-id> [--target-mc <management-cluster>]` - Create a ClusterRestore in OCM to lock an HCP in maintenance before restoring it
     - `reassign --cluster-id <cluster-id> --target-mc <management-cluster>` - Reassign an HCP to a replacement management cluster in OCM
     - `reimport --cluster-id <cluster-id> --target-mc <management-cluster> --reason <reason> [--timeout <duration>]` - Move recovered HCP add-on work to a replacement management cluster
     - `release-dns --cluster-id <cluster-id>` - Release central DNS records for an HCP cluster
@@ -3723,6 +3726,99 @@ osdctl hcp restore migrate-storage --cluster-id <cluster-id> --target-mc <manage
       --source-mc string                 Internal ID, name, or external ID of the source management cluster (defaults to the HCP's current management cluster)
       --target-mc string                 Internal ID, name, or external ID of the target management cluster
       --timeout duration                 Maximum time to wait for all snapshot copies (default 2h0m0s)
+```
+
+### osdctl hcp restore ocm-cancel
+
+Cancel the ClusterRestore resource in OCM for an HCP cluster.
+
+Allowed while the restore is pending, in_progress or failed. Clusters Service
+reverts the cluster references it changed, takes the cluster out of maintenance
+and deletes the restore resource. Use this to abort a restore, or after reviewing
+a failed one.
+
+```
+osdctl hcp restore ocm-cancel --cluster-id <cluster-id> [flags]
+```
+
+#### Flags
+
+```
+      --as string                        Username to impersonate for the operation. User could be a regular user or a service account in a namespace.
+      --cluster string                   The name of the kubeconfig cluster to use
+  -C, --cluster-id string                Internal ID, name, or external ID of the HCP cluster
+      --context string                   The name of the kubeconfig context to use
+  -h, --help                             help for ocm-cancel
+      --insecure-skip-tls-verify         If true, the server's certificate will not be checked for validity. This will make your HTTPS connections insecure
+      --kubeconfig string                Path to the kubeconfig file to use for CLI requests.
+  -o, --output string                    Valid formats are ['', 'json', 'yaml', 'env']
+      --request-timeout string           The length of time to wait before giving up on a single server request. Non-zero values should contain a corresponding time unit (e.g. 1s, 2m, 3h). A value of zero means don't timeout requests. (default "0")
+  -s, --server string                    The address and port of the Kubernetes API server
+      --skip-aws-proxy-check aws_proxy   Don't use the configured aws_proxy value
+  -S, --skip-version-check               skip checking to see if this is the most recent release
+```
+
+### osdctl hcp restore ocm-complete
+
+Mark the ClusterRestore resource in OCM for an HCP cluster as completed.
+
+Run this only after the out-of-band restore steps (etcd restore and HostedCluster
+migration) have been verified. Allowed only while the restore is in_progress.
+Clusters Service then takes the cluster out of maintenance and deletes the
+restore resource.
+
+```
+osdctl hcp restore ocm-complete --cluster-id <cluster-id> [flags]
+```
+
+#### Flags
+
+```
+      --as string                        Username to impersonate for the operation. User could be a regular user or a service account in a namespace.
+      --cluster string                   The name of the kubeconfig cluster to use
+  -C, --cluster-id string                Internal ID, name, or external ID of the HCP cluster
+      --context string                   The name of the kubeconfig context to use
+  -h, --help                             help for ocm-complete
+      --insecure-skip-tls-verify         If true, the server's certificate will not be checked for validity. This will make your HTTPS connections insecure
+      --kubeconfig string                Path to the kubeconfig file to use for CLI requests.
+  -o, --output string                    Valid formats are ['', 'json', 'yaml', 'env']
+      --request-timeout string           The length of time to wait before giving up on a single server request. Non-zero values should contain a corresponding time unit (e.g. 1s, 2m, 3h). A value of zero means don't timeout requests. (default "0")
+  -s, --server string                    The address and port of the Kubernetes API server
+      --skip-aws-proxy-check aws_proxy   Don't use the configured aws_proxy value
+  -S, --skip-version-check               skip checking to see if this is the most recent release
+```
+
+### osdctl hcp restore ocm-prepare
+
+Create a ClusterRestore resource in OCM for an HCP cluster.
+
+Clusters Service places the cluster into maintenance and, for a cross-MC restore,
+grants the target management cluster access to the cluster's backups and
+reassigns the cluster to it. Run this before executing the restore runbook, then
+finish with "ocm-complete" or abort with "ocm-cancel".
+
+Omit --target-mc (or pass the current management cluster) for a single-MC restore.
+
+```
+osdctl hcp restore ocm-prepare --cluster-id <cluster-id> [--target-mc <management-cluster>] [flags]
+```
+
+#### Flags
+
+```
+      --as string                        Username to impersonate for the operation. User could be a regular user or a service account in a namespace.
+      --cluster string                   The name of the kubeconfig cluster to use
+  -C, --cluster-id string                Internal ID, name, or external ID of the HCP cluster
+      --context string                   The name of the kubeconfig context to use
+  -h, --help                             help for ocm-prepare
+      --insecure-skip-tls-verify         If true, the server's certificate will not be checked for validity. This will make your HTTPS connections insecure
+      --kubeconfig string                Path to the kubeconfig file to use for CLI requests.
+  -o, --output string                    Valid formats are ['', 'json', 'yaml', 'env']
+      --request-timeout string           The length of time to wait before giving up on a single server request. Non-zero values should contain a corresponding time unit (e.g. 1s, 2m, 3h). A value of zero means don't timeout requests. (default "0")
+  -s, --server string                    The address and port of the Kubernetes API server
+      --skip-aws-proxy-check aws_proxy   Don't use the configured aws_proxy value
+  -S, --skip-version-check               skip checking to see if this is the most recent release
+      --target-mc string                 Internal ID, name, or external ID of the target management cluster (defaults to the current one)
 ```
 
 ### osdctl hcp restore reassign
