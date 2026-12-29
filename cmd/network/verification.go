@@ -155,6 +155,9 @@ func NewCmdValidateEgress() *cobra.Command {
   # Run against multiple manually supplied subnet IDs
   osdctl network verify-egress --cluster-id my-rosa-cluster --subnet-id subnet-abcd --subnet-id subnet-efgh
 
+  # The same, as a comma-separated list
+  osdctl network verify-egress --cluster-id my-rosa-cluster --subnet-id subnet-abcd,subnet-efgh
+
   # Override automatic selection of the list of endpoints to check
   osdctl network verify-egress --cluster-id my-rosa-cluster --platform hostedcluster
 
@@ -192,7 +195,7 @@ func NewCmdValidateEgress() *cobra.Command {
 	}
 
 	validateEgressCmd.Flags().StringVarP(&e.ClusterId, "cluster-id", "C", "", "(optional) OCM internal/external cluster id to run osd-network-verifier against.")
-	validateEgressCmd.Flags().StringArrayVar(&e.SubnetIds, "subnet-id", nil, "(optional) private subnet ID override, required if not specifying --cluster-id and can be specified multiple times to run against multiple subnets")
+	validateEgressCmd.Flags().StringArrayVar(&e.SubnetIds, "subnet-id", nil, "(optional) private subnet ID override, required if not specifying --cluster-id. Takes a single `string` per flag; to run against multiple subnets either repeat the flag or pass a comma-separated list, eg --subnet-id foo --subnet-id bar or --subnet-id foo,bar")
 	validateEgressCmd.Flags().StringVar(&e.SecurityGroupId, "security-group", "", "(optional) security group ID override for osd-network-verifier, required if not specifying --cluster-id")
 	validateEgressCmd.Flags().StringVar(&e.CaCert, "cacert", "", "(optional) path to a file containing the additional CA trust bundle. Typically set so that the verifier can use a configured cluster-wide proxy.")
 	validateEgressCmd.Flags().BoolVar(&e.NoTls, "no-tls", false, "(optional) if provided, ignore all ssl certificate validations on client-side.")
@@ -681,12 +684,35 @@ func (e *EgressVerification) fetchCluster(ctx context.Context) error {
 	return nil
 }
 
-func (e *EgressVerification) validateInput() error {
-	// Validate proper usage of --subnet-id flag
-	if len(e.SubnetIds) == 1 && len(strings.Split(e.SubnetIds[0], ",")) > 1 {
-		return fmt.Errorf("multiple subnets passed to a single --subnet-id flag, you must pass the flag per subnet, eg " +
-			"--subnet-id foo --subnet-id bar")
+// normalizeSubnetIds flattens the values collected by the --subnet-id flag so that a
+// comma-separated list and a repeated flag are equivalent. Subnet IDs never contain
+// commas, so splitting on them is unambiguous. Returns nil rather than an empty slice
+// when nothing is left; callers treat a non-empty slice as "the user supplied an
+// override", so an empty one must not be mistaken for a single blank subnet. The
+// caller is responsible for rejecting input that normalizes away entirely, as
+// falling back to subnet discovery would silently verify a subnet the user did
+// not ask for.
+func normalizeSubnetIds(raw []string) []string {
+	var subnetIds []string
+
+	for _, value := range raw {
+		for _, subnetId := range strings.Split(value, ",") {
+			if subnetId = strings.TrimSpace(subnetId); subnetId != "" {
+				subnetIds = append(subnetIds, subnetId)
+			}
+		}
 	}
+
+	return subnetIds
+}
+
+func (e *EgressVerification) validateInput() error {
+	subnetIds := normalizeSubnetIds(e.SubnetIds)
+	if len(e.SubnetIds) > 0 && len(subnetIds) == 0 {
+		return fmt.Errorf("--subnet-id was specified but contains no subnet IDs, eg --subnet-id foo --subnet-id bar " +
+			"or --subnet-id foo,bar")
+	}
+	e.SubnetIds = subnetIds
 
 	// Pod mode validation
 	if e.PodMode {

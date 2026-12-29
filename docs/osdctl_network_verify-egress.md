@@ -49,6 +49,9 @@ osdctl network verify-egress [flags]
   # Run against multiple manually supplied subnet IDs
   osdctl network verify-egress --cluster-id my-rosa-cluster --subnet-id subnet-abcd --subnet-id subnet-efgh
 
+  # The same, as a comma-separated list
+  osdctl network verify-egress --cluster-id my-rosa-cluster --subnet-id subnet-abcd,subnet-efgh
+
   # Override automatic selection of the list of endpoints to check
   osdctl network verify-egress --cluster-id my-rosa-cluster --platform hostedcluster
 
@@ -101,7 +104,7 @@ osdctl network verify-egress [flags]
       --region string             (optional) AWS region, required for --pod-mode if not passing a --cluster-id
       --security-group string     (optional) security group ID override for osd-network-verifier, required if not specifying --cluster-id
       --skip-service-log          (optional) disable automatic service log sending when verification fails
-      --subnet-id stringArray     (optional) private subnet ID override, required if not specifying --cluster-id and can be specified multiple times to run against multiple subnets
+      --subnet-id string          (optional) private subnet ID override, required if not specifying --cluster-id. Takes a single string per flag; to run against multiple subnets either repeat the flag or pass a comma-separated list, eg --subnet-id foo --subnet-id bar or --subnet-id foo,bar
       --version                   When present, prints out the version of osd-network-verifier being used
       --vpc string                (optional) VPC name for cases where it can't be fetched from OCM
 ```

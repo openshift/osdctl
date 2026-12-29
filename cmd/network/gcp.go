@@ -11,7 +11,7 @@ import (
 func (e *EgressVerification) setupForGcp(ctx context.Context) (*google.Credentials, error) {
 	// If the user does not provide a ClusterID, but provides the Platform as GCP, require explicit subnet-id
 	if e.ClusterId == "" {
-		if e.SubnetIds == nil || e.platformName == "" {
+		if len(e.SubnetIds) == 0 || e.platformName == "" {
 			return nil, fmt.Errorf("--subnet-id and --platform are required when --cluster-id is not specified")
 		}
 	}
@@ -82,7 +82,7 @@ func (e *EgressVerification) generateGcpValidateEgressInput(ctx context.Context,
 }
 
 func (e *EgressVerification) getGcpSubnetIds(ctx context.Context) ([]string, error) {
-	if e.SubnetIds != nil {
+	if len(e.SubnetIds) > 0 {
 		e.log.Info(ctx, "using manually specified subnet-id(s): %s", e.SubnetIds)
 		return e.SubnetIds, nil
 	}

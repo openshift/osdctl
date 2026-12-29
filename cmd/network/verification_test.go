@@ -50,30 +50,72 @@ func newTestCluster(t *testing.T, cb *cmv1.ClusterBuilder) *cmv1.Cluster {
 
 func TestEgressVerification_ValidateInput(t *testing.T) {
 	tests := []struct {
-		name      string
-		ev        *EgressVerification
-		wantError bool
+		name          string
+		ev            *EgressVerification
+		wantError     bool
+		wantSubnetIds []string
 	}{
 		{
 			name: "valid_single_subnet",
 			ev: &EgressVerification{
 				SubnetIds: []string{"subnet-123"},
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
 		},
 		{
-			name: "invalid_comma_separated_subnets",
+			name: "valid_comma_separated_subnets",
 			ev: &EgressVerification{
 				SubnetIds: []string{"subnet-123,subnet-456"},
 			},
-			wantError: true,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123", "subnet-456"},
 		},
 		{
 			name: "valid_multiple_subnet_flags",
 			ev: &EgressVerification{
 				SubnetIds: []string{"subnet-123", "subnet-456"},
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123", "subnet-456"},
+		},
+		{
+			name: "valid_mixed_comma_separated_and_repeated_subnets",
+			ev: &EgressVerification{
+				SubnetIds: []string{"subnet-123,subnet-456", "subnet-789"},
+			},
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123", "subnet-456", "subnet-789"},
+		},
+		{
+			name: "valid_trailing_separator_after_subnets",
+			ev: &EgressVerification{
+				SubnetIds: []string{"subnet-123,"},
+			},
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
+		},
+		{
+			// Must not fall back to subnet discovery, which would silently verify a
+			// subnet the user did not ask for
+			name: "invalid_empty_subnet",
+			ev: &EgressVerification{
+				SubnetIds: []string{""},
+			},
+			wantError: true,
+		},
+		{
+			name: "invalid_separators_only_subnets",
+			ev: &EgressVerification{
+				SubnetIds: []string{",", " , "},
+			},
+			wantError: true,
+		},
+		{
+			name:          "no_subnet_flag_leaves_discovery_intact",
+			ev:            &EgressVerification{},
+			wantError:     false,
+			wantSubnetIds: nil,
 		},
 		{
 			name: "valid_hive_ocm_url_production",
@@ -81,7 +123,8 @@ func TestEgressVerification_ValidateInput(t *testing.T) {
 				SubnetIds:  []string{"subnet-123"},
 				hiveOcmUrl: "production",
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
 		},
 		{
 			name: "valid_hive_ocm_url_staging",
@@ -89,7 +132,8 @@ func TestEgressVerification_ValidateInput(t *testing.T) {
 				SubnetIds:  []string{"subnet-123"},
 				hiveOcmUrl: "staging",
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
 		},
 		{
 			name: "valid_hive_ocm_url_integration",
@@ -97,7 +141,8 @@ func TestEgressVerification_ValidateInput(t *testing.T) {
 				SubnetIds:  []string{"subnet-123"},
 				hiveOcmUrl: "integration",
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
 		},
 		{
 			name: "valid_hive_ocm_url_full_url",
@@ -105,7 +150,8 @@ func TestEgressVerification_ValidateInput(t *testing.T) {
 				SubnetIds:  []string{"subnet-123"},
 				hiveOcmUrl: "https://api.openshift.com",
 			},
-			wantError: false,
+			wantError:     false,
+			wantSubnetIds: []string{"subnet-123"},
 		},
 		{
 			name: "invalid_hive_ocm_url",
@@ -125,6 +171,70 @@ func TestEgressVerification_ValidateInput(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
+
+			if !tt.wantError {
+				assert.Equal(t, tt.wantSubnetIds, tt.ev.SubnetIds)
+			}
+		})
+	}
+}
+
+func TestNormalizeSubnetIds(t *testing.T) {
+	tests := []struct {
+		name     string
+		raw      []string
+		expected []string
+	}{
+		{
+			name:     "nil",
+			raw:      nil,
+			expected: nil,
+		},
+		{
+			name:     "single subnet",
+			raw:      []string{"subnet-123"},
+			expected: []string{"subnet-123"},
+		},
+		{
+			name:     "repeated flags are preserved",
+			raw:      []string{"subnet-123", "subnet-456"},
+			expected: []string{"subnet-123", "subnet-456"},
+		},
+		{
+			name:     "comma-separated list is split",
+			raw:      []string{"subnet-123,subnet-456,subnet-789"},
+			expected: []string{"subnet-123", "subnet-456", "subnet-789"},
+		},
+		{
+			name:     "repeated flags and comma-separated lists can be mixed",
+			raw:      []string{"subnet-123,subnet-456", "subnet-789"},
+			expected: []string{"subnet-123", "subnet-456", "subnet-789"},
+		},
+		{
+			name:     "surrounding whitespace is trimmed",
+			raw:      []string{"subnet-123, subnet-456 ", "  subnet-789"},
+			expected: []string{"subnet-123", "subnet-456", "subnet-789"},
+		},
+		{
+			name:     "trailing comma is ignored",
+			raw:      []string{"subnet-123,"},
+			expected: []string{"subnet-123"},
+		},
+		{
+			name:     "empty value yields nil, not an empty slice",
+			raw:      []string{""},
+			expected: nil,
+		},
+		{
+			name:     "only separators yield nil, not an empty slice",
+			raw:      []string{",", " , "},
+			expected: nil,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			assert.Equal(t, test.expected, normalizeSubnetIds(test.raw))
 		})
 	}
 }
