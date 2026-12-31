@@ -4589,7 +4589,7 @@ osdctl network verify-egress [flags]
       --skip-aws-proxy-check aws_proxy   Don't use the configured aws_proxy value
       --skip-service-log                 (optional) disable automatic service log sending when verification fails
   -S, --skip-version-check               skip checking to see if this is the most recent release
-      --subnet-id stringArray            (optional) private subnet ID override, required if not specifying --cluster-id and can be specified multiple times to run against multiple subnets
+      --subnet-id string                 (optional) private subnet ID override, required if not specifying --cluster-id. Takes a single string per flag; to run against multiple subnets either repeat the flag or pass a comma-separated list, eg --subnet-id foo --subnet-id bar or --subnet-id foo,bar
       --version                          When present, prints out the version of osd-network-verifier being used
       --vpc string                       (optional) VPC name for cases where it can't be fetched from OCM
 ```

@@ -52,7 +52,7 @@ func (e *EgressVerification) setupForAws(ctx context.Context) (*aws.Config, erro
 		return &cfg, nil
 	}
 
-	if e.SubnetIds == nil || e.SecurityGroupId == "" || e.platformName == "" {
+	if len(e.SubnetIds) == 0 || e.SecurityGroupId == "" || e.platformName == "" {
 		return nil, fmt.Errorf("--subnet-id, --security-group, and --platform are required when --cluster-id is not specified")
 	}
 
@@ -144,7 +144,7 @@ func (e *EgressVerification) generateAWSValidateEgressInput(ctx context.Context,
 // e.SubnetIds acts as an override, otherwise e.awsClient will be used to attempt to determine the correct subnets
 func (e *EgressVerification) getAwsSubnetIds(ctx context.Context) ([]string, error) {
 	// A SubnetIds was manually specified, just use that
-	if e.SubnetIds != nil {
+	if len(e.SubnetIds) > 0 {
 		e.log.Info(ctx, "using manually specified subnet-id(s): %s", e.SubnetIds)
 		return e.SubnetIds, nil
 	}
