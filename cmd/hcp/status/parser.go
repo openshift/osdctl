@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// parseLiveResources processes the resources map from the OCM live endpoint
+// ParseLiveResources processes the resources map from the OCM live endpoint
 // and returns an HCPStatus struct.
-func parseLiveResources(resources map[string]string, clusterID string) (*HCPStatus, error) {
+func ParseLiveResources(resources map[string]string, clusterID string) (*HCPStatus, error) {
 	status := &HCPStatus{}
 
 	var mainMWKey string
