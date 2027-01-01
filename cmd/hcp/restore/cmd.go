@@ -17,6 +17,9 @@ func NewCmdRestore() *cobra.Command {
 	cmd.AddCommand(NewCmdUpdateTrustPolicy())
 	cmd.AddCommand(NewCmdMigrateStorage())
 	cmd.AddCommand(NewCmdReimport())
+	cmd.AddCommand(NewCmdOCMPrepare())
+	cmd.AddCommand(NewCmdOCMCancel())
+	cmd.AddCommand(NewCmdOCMComplete())
 
 	return cmd
 }

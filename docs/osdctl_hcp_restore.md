@@ -29,6 +29,9 @@ Prepare and restore HCP clusters during disaster recovery
 * [osdctl hcp restore create](osdctl_hcp_restore_create.md)	 - Create and monitor a Velero restore for an HCP backup
 * [osdctl hcp restore manifestwork](osdctl_hcp_restore_manifestwork.md)	 - Compare and relocate HCP ManifestWorks
 * [osdctl hcp restore migrate-storage](osdctl_hcp_restore_migrate-storage.md)	 - Migrate HCP snapshot storage to a replacement management cluster
+* [osdctl hcp restore ocm-cancel](osdctl_hcp_restore_ocm-cancel.md)	 - Cancel the HCP ClusterRestore in OCM, rolling back changes and leaving maintenance
+* [osdctl hcp restore ocm-complete](osdctl_hcp_restore_ocm-complete.md)	 - Complete the HCP ClusterRestore in OCM once the restore runbook has finished
+* [osdctl hcp restore ocm-prepare](osdctl_hcp_restore_ocm-prepare.md)	 - Create a ClusterRestore in OCM to lock an HCP in maintenance before restoring it
 * [osdctl hcp restore reassign](osdctl_hcp_restore_reassign.md)	 - Reassign an HCP to a replacement management cluster in OCM
 * [osdctl hcp restore reimport](osdctl_hcp_restore_reimport.md)	 - Move recovered HCP add-on work to a replacement management cluster
 * [osdctl hcp restore release-dns](osdctl_hcp_restore_release-dns.md)	 - Release central DNS records for an HCP cluster
